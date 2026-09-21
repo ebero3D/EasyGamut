@@ -20,7 +20,8 @@ export interface AppSettings {
   firstLayer: FirstLayerSettings
   /** Square color pixel / cell size in mm */
   pixelSizeMm: number
-  thicknessMm: number
+  /** Height of one print layer in mm */
+  layerHeightMm: number
   patternRepeats: number
   whiteBackingLayers: number
   borderWidthMm: number
@@ -31,14 +32,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   filaments: structuredClone(DEFAULT_FILAMENTS),
   firstLayer: structuredClone(DEFAULT_FIRST_LAYER),
   pixelSizeMm: 1,
-  thicknessMm: 1.5,
+  layerHeightMm: 0.12,
   patternRepeats: DEFAULT_PATTERN_REPEATS,
   whiteBackingLayers: 2,
   borderWidthMm: 1.2,
   borderRadiusMm: 3,
 }
 
-const STORAGE_KEY = 'chromasheet.settings.v2'
+const STORAGE_KEY = 'chromasheet.settings.v3'
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n))
@@ -112,14 +113,23 @@ export function loadSettings(): AppSettings {
       pixelSizeMm: clamp(
         Number(
           parsed.pixelSizeMm ??
-            // Migrate older saves that used nozzleMm as cell size
             (parsed as { nozzleMm?: number }).nozzleMm ??
             1,
         ),
         0.2,
         5,
       ),
-      thicknessMm: clamp(Number(parsed.thicknessMm ?? 1.5), 0.4, 6),
+      layerHeightMm: clamp(
+        Number(
+          parsed.layerHeightMm ??
+            // Migrate old total thickness ≈ 1.5 over ~12 layers
+            ((parsed as { thicknessMm?: number }).thicknessMm != null
+              ? Number((parsed as { thicknessMm?: number }).thicknessMm) / 12
+              : 0.12),
+        ),
+        0.04,
+        0.4,
+      ),
       patternRepeats: clamp(
         Math.round(Number(parsed.patternRepeats ?? DEFAULT_PATTERN_REPEATS)),
         MIN_PATTERN_REPEATS,
