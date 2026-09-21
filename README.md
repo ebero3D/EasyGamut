@@ -40,10 +40,11 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 ## What the print looks like
 
 - Thin sheet matching your photo’s aspect ratio
-- Color mix layers (default **10** = two passes of a 5-slot pattern)
+- Color mix layers (default **2 repeats** of a 5-layer pattern = 10 mix layers; choose 1–6 repeats)
 - **2 white backing layers on top** (for translucent filament)
 - Thin **black border** with rounded corners
 - Default total thickness **1.5 mm**, nozzle/cell size **0.4 mm** (both adjustable)
+- Settings (filaments, transmission, print options) are **saved in your browser** for next time
 
 ---
 

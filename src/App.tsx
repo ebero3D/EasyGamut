@@ -81,6 +81,8 @@ export default function App() {
   )
   const [scalePercent, setScalePercent] = useState(100)
   const [settingsNote, setSettingsNote] = useState<string | null>(null)
+  const [editingFilament, setEditingFilament] =
+    useState<FilamentId>('cyan')
 
   const mixLayers = mixLayersFromRepeats(patternRepeats)
 
@@ -740,81 +742,115 @@ export default function App() {
 
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-4">
             <Label className="mb-3 block">Tune filaments</Label>
-            <div className="space-y-4">
-              {FILAMENT_IDS.map((id) => {
-                const f = filaments[id]
-                return (
-                  <div
-                    key={id}
-                    className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3"
-                  >
-                    <div className="mb-2 flex items-center gap-2">
-                      <span
-                        className="h-4 w-4 rounded-sm border border-white/20"
-                        style={{ background: filamentDisplayColor(f) }}
-                      />
-                      <span className="text-sm font-medium text-white">
-                        {f.name}
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['r', 'g', 'b'] as const).map((ch) => (
-                        <div key={ch}>
-                          <Label>{ch.toUpperCase()}</Label>
-                          <Input
-                            type="number"
-                            min={0}
-                            max={255}
-                            value={f.rgb[ch]}
-                            onChange={(e) =>
-                              updateFilament(id, {
-                                rgb: {
-                                  ...f.rgb,
-                                  [ch]: Math.min(
-                                    255,
-                                    Math.max(0, Number(e.target.value) || 0),
-                                  ),
-                                },
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="mt-2">
-                      <Label htmlFor={`tx-${id}`}>Transmission</Label>
-                      <Input
-                        id={`tx-${id}`}
-                        type="number"
-                        min={0.01}
-                        max={0.99}
-                        step={0.01}
-                        value={f.transmission}
-                        onChange={(e) => {
-                          const v = Number(e.target.value)
-                          if (Number.isNaN(v)) return
-                          updateFilament(id, {
-                            transmission: Math.min(0.99, Math.max(0.01, v)),
-                          })
-                        }}
-                      />
-                      <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                        0.01 = nearly opaque · 0.99 = nearly clear
-                      </p>
-                    </div>
-                    <div className="mt-2 flex items-center justify-between">
-                      <Label>Allow on first layer</Label>
-                      <Switch
-                        checked={f.allowOnFirstLayer}
-                        onCheckedChange={(v) =>
-                          updateFilament(id, { allowOnFirstLayer: v })
-                        }
-                      />
-                    </div>
-                  </div>
-                )
-              })}
+            <p className="mb-3 text-xs text-[var(--color-fog)]">
+              Pick a color to edit. Values stay saved for next time you open
+              this page.
+            </p>
+            <div className="mb-3">
+              <Label htmlFor="filament-pick">Filament</Label>
+              <div className="relative mt-1">
+                <select
+                  id="filament-pick"
+                  className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                  value={editingFilament}
+                  onChange={(e) =>
+                    setEditingFilament(e.target.value as FilamentId)
+                  }
+                >
+                  {FILAMENT_IDS.map((id) => (
+                    <option key={id} value={id}>
+                      {filaments[id].name}
+                    </option>
+                  ))}
+                </select>
+                <span
+                  className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
+                  style={{
+                    background: filamentDisplayColor(
+                      filaments[editingFilament],
+                    ),
+                  }}
+                />
+              </div>
             </div>
+            {(() => {
+              const id = editingFilament
+              const f = filaments[id]
+              return (
+                <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
+                  <div className="grid grid-cols-3 gap-2">
+                    {(['r', 'g', 'b'] as const).map((ch) => (
+                      <div key={ch}>
+                        <Label>{ch.toUpperCase()}</Label>
+                        <Input
+                          type="number"
+                          min={0}
+                          max={255}
+                          value={f.rgb[ch]}
+                          onChange={(e) =>
+                            updateFilament(id, {
+                              rgb: {
+                                ...f.rgb,
+                                [ch]: Math.min(
+                                  255,
+                                  Math.max(0, Number(e.target.value) || 0),
+                                ),
+                              },
+                            })
+                          }
+                        />
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mt-2">
+                    <Label htmlFor={`tx-${id}`}>Transmission</Label>
+                    <Input
+                      id={`tx-${id}`}
+                      type="number"
+                      min={0.01}
+                      max={0.99}
+                      step={0.01}
+                      value={f.transmission}
+                      onChange={(e) => {
+                        const v = Number(e.target.value)
+                        if (Number.isNaN(v)) return
+                        updateFilament(id, {
+                          transmission: Math.min(0.99, Math.max(0.01, v)),
+                        })
+                      }}
+                    />
+                    <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                      0.01 = nearly opaque · 0.99 = nearly clear
+                    </p>
+                  </div>
+                  <div className="mt-2 flex items-center justify-between">
+                    <Label>Allow on first layer</Label>
+                    <Switch
+                      checked={f.allowOnFirstLayer}
+                      onCheckedChange={(v) =>
+                        updateFilament(id, { allowOnFirstLayer: v })
+                      }
+                    />
+                  </div>
+                </div>
+              )
+            })()}
+            <ul className="mt-3 flex flex-wrap gap-2">
+              {FILAMENT_IDS.map((id) => (
+                <li
+                  key={id}
+                  className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-raised)] px-2 py-1 text-xs text-[var(--color-fog)]"
+                >
+                  <span
+                    className="h-2.5 w-2.5 rounded-sm"
+                    style={{
+                      background: filamentDisplayColor(filaments[id]),
+                    }}
+                  />
+                  {filaments[id].name}
+                </li>
+              ))}
+            </ul>
           </section>
 
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-4">
