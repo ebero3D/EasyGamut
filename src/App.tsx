@@ -559,9 +559,10 @@ export default function App() {
                 />
                 <p className="mt-1 text-xs text-[var(--color-fog)]">
                   Repeat the {LAYERS_PER_PATTERN}-layer CMYBW mix pattern this many
-                  times (1–6). The last {whiteBackingLayers} white layers are
-                  backing only (not part of the mix). Currently {mixLayers} mix
-                  layers + {whiteBackingLayers} white backing = {totalLayers}{' '}
+                  times (1–6). White can mix in those layers; the last{' '}
+                  {whiteBackingLayers} white layers are backing only (shown in
+                  Layer slide, ignored in Expected output). Currently{' '}
+                  {mixLayers} mix + {whiteBackingLayers} backing = {totalLayers}{' '}
                   total.
                 </p>
               </div>

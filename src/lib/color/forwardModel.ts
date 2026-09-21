@@ -26,7 +26,6 @@ export function linearToRgb(lin: [number, number, number]): Rgb {
 /** CIE Lab for ΔE */
 export function rgbToLab(rgb: Rgb): [number, number, number] {
   let [r, g, b] = rgbToLinear(rgb)
-  // sRGB D65 → XYZ
   let x = r * 0.4124564 + g * 0.3575761 + b * 0.1804375
   let y = r * 0.2126729 + g * 0.7151522 + b * 0.072175
   let z = r * 0.0193339 + g * 0.119192 + b * 0.9503041
@@ -46,22 +45,38 @@ export function deltaE(a: Rgb, b: Rgb): number {
   return Math.hypot(L1 - L2, a1 - a2, b1 - b2)
 }
 
+export interface PredictOptions {
+  /**
+   * When false (default), ignore the physical white backing layers and only
+   * evaluate the CMYBW mix stack — used for Expected output.
+   * When true, place an opaque white reflector behind the mix (print-like).
+   */
+  includeBackingReflector?: boolean
+}
+
 /**
- * Predict appearance looking from the bottom (first layer) toward white backing on top.
- *
- * The final white backing layers are an opaque reflector behind the translucent mix —
- * they do not get optically “mixed in” as extra translucent white. White filament in
- * the mix stack itself is still allowed and applied like any other mix color.
+ * Predict appearance of a CMYBW mix stack.
+ * White filament inside `stack` mixes normally. The separate top white
+ * backing layers are not part of `stack` and are ignored unless
+ * `includeBackingReflector` is true.
  */
 export function predictStackColor(
   stack: FilamentId[],
   filaments: Record<FilamentId, FilamentProfile>,
-  _whiteBackingLayers = 2,
+  whiteBackingLayersOrOpts: number | PredictOptions = {},
 ): Rgb {
-  // Opaque white backing (reflector), not translucent mix
-  let lin = rgbToLinear(filaments.white.rgb)
+  // Back-compat: old callers passed whiteBackingLayers as a number
+  const opts: PredictOptions =
+    typeof whiteBackingLayersOrOpts === 'number'
+      ? { includeBackingReflector: whiteBackingLayersOrOpts > 0 }
+      : whiteBackingLayersOrOpts
 
-  // Traverse mix stack from top (near backing) down to bottom (viewer)
+  // Expected output: no backing influence — start from black, mix only
+  // With reflector: opaque white behind the translucent mix
+  let lin: [number, number, number] = opts.includeBackingReflector
+    ? rgbToLinear(filaments.white.rgb)
+    : [0, 0, 0]
+
   for (let i = stack.length - 1; i >= 0; i--) {
     const f = filaments[stack[i]]
     const t = Math.min(0.95, Math.max(0.02, f.transmission))

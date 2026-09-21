@@ -58,7 +58,9 @@ export function optimizeLayerSwaps(
     for (const stack of candidateStacks) {
       if (stack[0] !== first) continue
       if (stack.length !== layers) continue
-      const predicted = predictStackColor(stack, filaments, whiteBackingLayers)
+      const predicted = predictStackColor(stack, filaments, {
+        includeBackingReflector: false,
+      })
       const absolute = deltaE(predicted, cell.target)
       if (absolute > cell.error + maxDeltaEIncrease) {
         continue
@@ -81,11 +83,9 @@ export function optimizeLayerSwaps(
       }
     }
 
-    const predicted = predictStackColor(
-      best.stack,
-      filaments,
-      whiteBackingLayers,
-    )
+    const predicted = predictStackColor(best.stack, filaments, {
+      includeBackingReflector: false,
+    })
     return {
       stack: best.stack,
       predicted,

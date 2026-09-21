@@ -166,7 +166,7 @@ export function SheetPreview2D({
         )}
         {mode === 'expected' && (
           <p className="ml-auto text-xs text-[var(--color-fog)]">
-            Mixed color the print should look like
+            CMYBW mix only — white backing layers not shown
           </p>
         )}
       </div>

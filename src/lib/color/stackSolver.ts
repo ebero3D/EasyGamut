@@ -39,11 +39,9 @@ function scoreStack(
   target: Rgb,
   opts: SolveOptions,
 ): number {
-  const predicted = predictStackColor(
-    stack,
-    opts.filaments,
-    opts.whiteBackingLayers,
-  )
+  const predicted = predictStackColor(stack, opts.filaments, {
+    includeBackingReflector: false,
+  })
   const de = deltaE(predicted, target)
   const complexity = Math.max(0, uniqueCount(stack) - 3) * 0.35
   return de + complexity
@@ -79,11 +77,9 @@ function tryMotifRepeat(
   if (nodes.length === 0) return null
   const bestMotif = nodes[0].stack
   const stack = Array.from({ length: repeats }, () => bestMotif).flat()
-  const predicted = predictStackColor(
-    stack,
-    opts.filaments,
-    opts.whiteBackingLayers,
-  )
+  const predicted = predictStackColor(stack, opts.filaments, {
+    includeBackingReflector: false,
+  })
   return { stack, predicted, target, error: deltaE(predicted, target) }
 }
 
@@ -128,11 +124,9 @@ export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
 
   nodes.sort((a, b) => a.error - b.error)
   const best = nodes[0]
-  const predicted = predictStackColor(
-    best.stack,
-    opts.filaments,
-    opts.whiteBackingLayers,
-  )
+  const predicted = predictStackColor(best.stack, opts.filaments, {
+    includeBackingReflector: false,
+  })
   const unconstrained: CellSolveResult = {
     stack: best.stack,
     predicted,

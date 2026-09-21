@@ -40,8 +40,8 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 ## What the print looks like
 
 - Thin sheet matching your photo’s aspect ratio
-- Color mix layers (default **2 repeats** of a 5-layer CMYBW pattern = 10 mix layers; choose 1–6 repeats). White may be used in the mix; the **final 2 white layers** are backing only.
-- **2 white backing layers on top** (opaque reflector behind translucent colors — not mixed into the color recipe)
+- Color mix layers (default **2 repeats** of a 5-layer CMYBW pattern = 10 mix layers; choose 1–6 repeats). White **can mix** in those layers.
+- **2 white backing layers on top** — still in Layer slide / 3MF; **ignored in Expected output**
 - Thin **black border** with rounded corners
 - Default total thickness **1.5 mm**, color pixels **1×1 mm** (both adjustable)
 - Settings (filaments, transmission, print options) are **saved in your browser** for next time
