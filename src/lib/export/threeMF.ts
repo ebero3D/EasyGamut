@@ -75,30 +75,77 @@ function modelRels(): string {
 `
 }
 
-/** Build mesh XML using a string buffer to avoid huge intermediate arrays. */
-function appendMeshObject(
-  parts: string[],
+/**
+ * Build 3MF model XML as binary chunks so we never allocate one giant JS
+ * string (which throws "Invalid string length" on large sheets).
+ */
+class XmlChunkWriter {
+  private readonly encoder = new TextEncoder()
+  private readonly parts: Uint8Array[] = []
+  private buffer = ''
+  private readonly flushAt: number
+
+  constructor(flushAt = 256_000) {
+    this.flushAt = flushAt
+  }
+
+  write(s: string) {
+    this.buffer += s
+    if (this.buffer.length >= this.flushAt) this.flush()
+  }
+
+  writeVertex(x: number, y: number, z: number) {
+    // Compact tags — same schema, fewer bytes than the old indented form.
+    this.write(
+      `<vertex x="${x.toFixed(3)}" y="${y.toFixed(3)}" z="${z.toFixed(3)}"/>`,
+    )
+  }
+
+  writeTriangle(v1: number, v2: number, v3: number, materialIndex: number) {
+    this.write(
+      `<triangle v1="${v1}" v2="${v2}" v3="${v3}" pid="1" p1="${materialIndex}"/>`,
+    )
+  }
+
+  flush() {
+    if (this.buffer.length === 0) return
+    this.parts.push(this.encoder.encode(this.buffer))
+    this.buffer = ''
+  }
+
+  toUint8Array(): Uint8Array {
+    this.flush()
+    let total = 0
+    for (const p of this.parts) total += p.length
+    const out = new Uint8Array(total)
+    let offset = 0
+    for (const p of this.parts) {
+      out.set(p, offset)
+      offset += p.length
+    }
+    return out
+  }
+}
+
+function writeMeshObject(
+  w: XmlChunkWriter,
   mesh: TriMesh,
   objectId: number,
   materialIndex: number,
 ) {
-  parts.push(
-    `  <object id="${objectId}" name="${esc(mesh.name)}" type="model">\n    <mesh>\n      <vertices>\n`,
+  w.write(
+    `<object id="${objectId}" name="${esc(mesh.name)}" type="model"><mesh><vertices>`,
   )
   const v = mesh.vertices
   for (let i = 0; i < v.length; i += 3) {
-    parts.push(
-      `        <vertex x="${v[i].toFixed(3)}" y="${v[i + 1].toFixed(3)}" z="${v[i + 2].toFixed(3)}" />\n`,
-    )
+    w.writeVertex(v[i], v[i + 1], v[i + 2])
   }
-  parts.push(`      </vertices>\n      <triangles>\n`)
+  w.write(`</vertices><triangles>`)
   const idx = mesh.indices
   for (let i = 0; i < idx.length; i += 3) {
-    parts.push(
-      `        <triangle v1="${idx[i]}" v2="${idx[i + 1]}" v3="${idx[i + 2]}" pid="1" p1="${materialIndex}" />\n`,
-    )
+    w.writeTriangle(idx[i], idx[i + 1], idx[i + 2], materialIndex)
   }
-  parts.push(`      </triangles>\n    </mesh>\n  </object>\n`)
+  w.write(`</triangles></mesh></object>`)
 }
 
 export async function exportThreeMF(
@@ -112,38 +159,37 @@ export async function exportThreeMF(
   const basematerialsIndexed = meshes
     .map((m) => {
       const hex = rgbHex(filaments[m.filament]).slice(1)
-      return `      <base name="${esc(m.name)}" displaycolor="#${hex}FF" />`
+      return `<base name="${esc(m.name)}" displaycolor="#${hex}FF"/>`
     })
-    .join('\n')
+    .join('')
 
-  const parts: string[] = []
-  parts.push(`<?xml version="1.0" encoding="UTF-8"?>
-<model unit="millimeter" xml:lang="en-US"
-  xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
-  xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">
-  <metadata name="Application">ChromaSheet</metadata>
-  <metadata name="Title">CMYBW Color Sheet</metadata>
-  <resources>
-    <basematerials id="1">
-${basematerialsIndexed}
-    </basematerials>
-`)
+  const w = new XmlChunkWriter()
+  w.write(
+    `<?xml version="1.0" encoding="UTF-8"?>` +
+      `<model unit="millimeter" xml:lang="en-US" ` +
+      `xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ` +
+      `xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">` +
+      `<metadata name="Application">ChromaSheet</metadata>` +
+      `<metadata name="Title">CMYBW Color Sheet</metadata>` +
+      `<resources><basematerials id="1">${basematerialsIndexed}</basematerials>`,
+  )
 
-  meshes.forEach((m, i) => appendMeshObject(parts, m, i + 1, i))
+  meshes.forEach((m, i) => writeMeshObject(w, m, i + 1, i))
 
-  parts.push(`  </resources>\n  <build>\n`)
+  w.write(`</resources><build>`)
   meshes.forEach((_, i) => {
-    parts.push(`    <item objectid="${i + 1}" />\n`)
+    w.write(`<item objectid="${i + 1}"/>`)
   })
-  parts.push(`  </build>\n</model>\n`)
+  w.write(`</build></model>`)
 
-  const modelXml = parts.join('')
+  const modelBytes = w.toUint8Array()
 
   const zip = new JSZip()
   zip.file('[Content_Types].xml', contentTypes())
   zip.folder('_rels')?.file('.rels', rels())
   const folder3d = zip.folder('3D')
-  folder3d?.file('3dmodel.model', modelXml)
+  // Pass Uint8Array — never a multi-hundred-MB JS string.
+  folder3d?.file('3dmodel.model', modelBytes)
   folder3d?.folder('_rels')?.file('3dmodel.model.rels', modelRels())
 
   const meta = zip.folder('Metadata')
@@ -158,7 +204,6 @@ ${basematerialsIndexed}
     `# ChromaSheet filament map (manual fallback)\n# Index\tName\tColor\n${filamentList}\n`,
   )
 
-  // DEFLATE is fine at level 1 — much faster than default for large meshes
   return zip.generateAsync({
     type: 'blob',
     compression: 'DEFLATE',

@@ -88,11 +88,9 @@ export function roundedBorderMask(
       const distTop = totalH - cy
       const distEdge = Math.min(distLeft, distRight, distBottom, distTop)
 
-      // Outside rounded rect inset by radius — treat corners
       let inBorder = distEdge < bw
 
       if (br > 0) {
-        // Corner centers of inner curve
         const nearLeft = cx < br
         const nearRight = cx > totalW - br
         const nearBottom = cy < br
@@ -101,12 +99,10 @@ export function roundedBorderMask(
           const ox = nearLeft ? br : totalW - br
           const oy = nearBottom ? br : totalH - br
           const d = Math.hypot(cx - ox, cy - oy)
-          // Outside the rounded corner arc but within outer bounds → border
-          // Inside the panel: d < br - bw is content; br - bw <= d < br is border if we're in corner zone
           if (d > br - bw && d <= br + cellMm * 0.5) {
             inBorder = true
           } else if (d > br) {
-            inBorder = true // outside round = still part of panel corner fill as border
+            inBorder = true
           } else if (d < br - bw) {
             inBorder = false
           }
@@ -119,6 +115,20 @@ export function roundedBorderMask(
   return mask
 }
 
+const FIL_INDEX: Record<FilamentId, number> = {
+  cyan: 0,
+  magenta: 1,
+  yellow: 2,
+  black: 3,
+  white: 4,
+}
+const INDEX_FIL: FilamentId[] = ['cyan', 'magenta', 'yellow', 'black', 'white']
+
+/**
+ * Greedy-mesh the sheet: merge runs in X, then Y, then Z so large flat
+ * regions become a handful of boxes instead of one box per cell.
+ * That keeps 3MF XML under JavaScript string / memory limits.
+ */
 export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   const {
     width,
@@ -135,13 +145,14 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   const totalLayers = mixLayers + whiteBackingLayers
   const layerH = totalThicknessMm / totalLayers
 
-  const buckets: Record<FilamentId, { positions: number[]; indices: number[] }> = {
-    cyan: { positions: [], indices: [] },
-    magenta: { positions: [], indices: [] },
-    yellow: { positions: [], indices: [] },
-    black: { positions: [], indices: [] },
-    white: { positions: [], indices: [] },
-  }
+  const buckets: Record<FilamentId, { positions: number[]; indices: number[] }> =
+    {
+      cyan: { positions: [], indices: [] },
+      magenta: { positions: [], indices: [] },
+      yellow: { positions: [], indices: [] },
+      black: { positions: [], indices: [] },
+      white: { positions: [], indices: [] },
+    }
 
   const border = roundedBorderMask(
     width,
@@ -154,15 +165,6 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   const isFilamentId = (id: unknown): id is FilamentId =>
     typeof id === 'string' && id in buckets
 
-  // Build filament volume as compact indices, then emit Z-merged columns
-  const FIL_INDEX: Record<FilamentId, number> = {
-    cyan: 0,
-    magenta: 1,
-    yellow: 2,
-    black: 3,
-    white: 4,
-  }
-  const INDEX_FIL: FilamentId[] = ['cyan', 'magenta', 'yellow', 'black', 'white']
   const volume = new Uint8Array(width * height * totalLayers)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
@@ -181,35 +183,69 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     }
   }
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      let z = 0
-      while (z < totalLayers) {
-        const filIdx = volume[(z * height + y) * width + x]
+  const visited = new Uint8Array(volume.length)
+
+  const at = (x: number, y: number, z: number) =>
+    volume[(z * height + y) * width + x]
+  const seen = (x: number, y: number, z: number) =>
+    visited[(z * height + y) * width + x] !== 0
+  const mark = (x: number, y: number, z: number) => {
+    visited[(z * height + y) * width + x] = 1
+  }
+
+  for (let z = 0; z < totalLayers; z++) {
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        if (seen(x, y, z)) continue
+        const filIdx = at(x, y, z)
         const fil = INDEX_FIL[filIdx]
         const bucket = buckets[fil]
-        if (!bucket) {
-          z += 1
-          continue
-        }
+        if (!bucket) continue
+
+        // Grow +Z
         let zEnd = z + 1
-        while (
-          zEnd < totalLayers &&
-          volume[(zEnd * height + y) * width + x] === filIdx
-        ) {
+        while (zEnd < totalLayers && at(x, y, zEnd) === filIdx && !seen(x, y, zEnd)) {
           zEnd++
         }
+
+        // Grow +X while the full Z slab matches
+        let xEnd = x + 1
+        growX: while (xEnd < width) {
+          for (let zz = z; zz < zEnd; zz++) {
+            if (at(xEnd, y, zz) !== filIdx || seen(xEnd, y, zz)) break growX
+          }
+          xEnd++
+        }
+
+        // Grow +Y while the full XZ slab matches
+        let yEnd = y + 1
+        growY: while (yEnd < height) {
+          for (let xx = x; xx < xEnd; xx++) {
+            for (let zz = z; zz < zEnd; zz++) {
+              if (at(xx, yEnd, zz) !== filIdx || seen(xx, yEnd, zz)) break growY
+            }
+          }
+          yEnd++
+        }
+
+        for (let zz = z; zz < zEnd; zz++) {
+          for (let yy = y; yy < yEnd; yy++) {
+            for (let xx = x; xx < xEnd; xx++) {
+              mark(xx, yy, zz)
+            }
+          }
+        }
+
         appendBox(
           bucket.positions,
           bucket.indices,
           x * cellMm,
           y * cellMm,
           z * layerH,
-          (x + 1) * cellMm,
-          (y + 1) * cellMm,
+          xEnd * cellMm,
+          yEnd * cellMm,
           zEnd * layerH,
         )
-        z = zEnd
       }
     }
   }

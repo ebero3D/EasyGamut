@@ -21,10 +21,15 @@ import { downloadBlob } from '@/lib/export/threeMF'
 import { deltaE, predictStackColor } from '@/lib/color/forwardModel'
 import { buildSheetMeshes, type TriMesh } from '@/lib/geometry/sheet'
 import {
+  clampWidthToBuildPlate,
+  DEFAULT_PRINT_LONG_SIDE_MM,
   defaultWidthMm,
   heightFromWidth,
   loadImageFile,
-  MAX_NATIVE_CELLS,
+  MAX_GRID_CELLS,
+  MAX_PRINT_MM,
+  MIN_MEANINGFUL_CELL_MM,
+  MIN_PRINT_MM,
   releaseImageFile,
   resampleToGrid,
   USE_ADJUSTABLE_PIXEL_SIZE,
@@ -75,7 +80,6 @@ export default function App() {
   const [whiteBackingLayers] = useState(boot.whiteBackingLayers)
   const [borderWidthMm, setBorderWidthMm] = useState(boot.borderWidthMm)
   const [borderRadiusMm, setBorderRadiusMm] = useState(boot.borderRadiusMm)
-  const [scalePercent, setScalePercent] = useState(100)
   const [settingsNote, setSettingsNote] = useState<string | null>(null)
   const [editingFilament, setEditingFilament] = useState<FilamentId>('cyan')
   const [stale, setStale] = useState(false)
@@ -112,7 +116,7 @@ export default function App() {
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
 
-  const baseWidthRef = useRef(80)
+  const baseWidthRef = useRef(DEFAULT_PRINT_LONG_SIDE_MM)
   const workerRef = useRef<Worker | null>(null)
   const solveGen = useRef(0)
 
@@ -316,7 +320,6 @@ export default function App() {
       const w = defaultWidthMm(img)
       baseWidthRef.current = w
       setWidthMm(w)
-      setScalePercent(100)
       setSourceImg((prev) => {
         releaseImageFile(prev)
         return img
@@ -589,21 +592,49 @@ export default function App() {
     setSettingsNote('Restored defaults.')
   }
 
-  const SCALE_MIN = 25
-  const SCALE_MAX = 200
+  const SCALE_MIN = MIN_PRINT_MM
+  const SCALE_MAX = MAX_PRINT_MM
 
-  const setWidthFromPercent = (pct: number) => {
-    const clamped = Math.min(SCALE_MAX, Math.max(SCALE_MIN, pct))
-    const base = Math.max(0.1, baseWidthRef.current)
-    setScalePercent(clamped)
-    setWidthMm(Math.round(base * (clamped / 100) * 100) / 100)
+  const longSideMm = Math.max(widthMm, heightMm)
+
+  const setLongSideMm = (longMm: number) => {
+    if (!sourceImg) {
+      setWidthMm(longMm)
+      return
+    }
+    const aspect =
+      sourceImg.naturalWidth / Math.max(1, sourceImg.naturalHeight)
+    let w: number
+    if (aspect >= 1) {
+      w = longMm
+    } else {
+      w = widthFromHeight(
+        longMm,
+        sourceImg.naturalWidth,
+        sourceImg.naturalHeight,
+      )
+    }
+    setWidthMm(
+      clampWidthToBuildPlate(
+        w,
+        sourceImg.naturalWidth,
+        sourceImg.naturalHeight,
+      ),
+    )
   }
 
   const setWidthLocked = (w: number) => {
-    const base = Math.max(0.1, baseWidthRef.current)
-    const rawPct = Math.round((w / base) * 1000) / 10
-    setWidthMm(w)
-    setScalePercent(Math.min(SCALE_MAX, Math.max(SCALE_MIN, rawPct)))
+    if (!sourceImg) {
+      setWidthMm(Math.min(MAX_PRINT_MM, Math.max(MIN_PRINT_MM, w)))
+      return
+    }
+    setWidthMm(
+      clampWidthToBuildPlate(
+        w,
+        sourceImg.naturalWidth,
+        sourceImg.naturalHeight,
+      ),
+    )
   }
 
   const setHeightLocked = (h: number) => {
@@ -632,7 +663,24 @@ export default function App() {
           else reject(new Error(msg.message || 'Export failed'))
         }
         worker.onerror = (e) => reject(e.error ?? new Error(e.message))
-        worker.postMessage({ type: 'export', meshes, filaments })
+        // Clone into transferable buffers so the worker owns copies without
+        // detaching the live preview meshes.
+        const transfer: Transferable[] = []
+        const payload = meshes.map((m) => {
+          const vertices = m.vertices.slice()
+          const indices = m.indices.slice()
+          transfer.push(vertices.buffer, indices.buffer)
+          return {
+            name: m.name,
+            filament: m.filament,
+            vertices,
+            indices,
+          }
+        })
+        worker.postMessage(
+          { type: 'export', meshes: payload, filaments },
+          transfer,
+        )
       })
       worker.terminate()
       const blob = new Blob([buffer], { type: 'model/3mf' })
@@ -878,8 +926,8 @@ export default function App() {
                 <Label htmlFor="width">Width mm</Label>
                 <DeferredNumberInput
                   id="width"
-                  min={10}
-                  max={400}
+                  min={MIN_PRINT_MM}
+                  max={MAX_PRINT_MM}
                   step={0.1}
                   decimals={2}
                   value={widthMm}
@@ -890,8 +938,8 @@ export default function App() {
                 <Label htmlFor="height">Height mm</Label>
                 <DeferredNumberInput
                   id="height"
-                  min={10}
-                  max={400}
+                  min={MIN_PRINT_MM}
+                  max={MAX_PRINT_MM}
                   step={0.1}
                   decimals={2}
                   value={heightMm}
@@ -901,16 +949,20 @@ export default function App() {
             </div>
             <div className="mt-2">
               <div className="mb-1 flex justify-between text-xs text-[var(--color-fog)]">
-                <span>Scale</span>
-                <span>{scalePercent}%</span>
+                <span>Long side</span>
+                <span>{longSideMm.toFixed(1)} mm (max {MAX_PRINT_MM})</span>
               </div>
               <Slider
-                value={[Math.min(SCALE_MAX, Math.max(SCALE_MIN, scalePercent))]}
+                value={[Math.min(SCALE_MAX, Math.max(SCALE_MIN, longSideMm))]}
                 min={SCALE_MIN}
                 max={SCALE_MAX}
                 step={1}
-                onValueChange={([v]) => setWidthFromPercent(v)}
+                onValueChange={([v]) => setLongSideMm(v)}
               />
+              <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
+                Build plate fit — longest edge up to {MAX_PRINT_MM} mm. Aspect
+                stays locked to the photo.
+              </p>
             </div>
           </section>
 
@@ -939,32 +991,41 @@ export default function App() {
                 <div>
                   <Label>Color cells</Label>
                   <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
-                    {grid?.downsampledFrom ? (
+                    {grid?.limitedFrom ? (
                       <>
-                        Source {grid.downsampledFrom.width}×
-                        {grid.downsampledFrom.height} was scaled to{' '}
-                        {grid.width}×{grid.height} so Calculate stays within
-                        browser memory (max {MAX_NATIVE_CELLS.toLocaleString()}{' '}
-                        cells, {(grid.cellMm).toFixed(3)} mm each).
+                        Source {grid.limitedFrom.width}×
+                        {grid.limitedFrom.height} → {grid.width}×{grid.height}{' '}
+                        color cells
+                        {grid.limitedFrom.reason === 'print-resolution'
+                          ? ` (source was finer than ${MIN_MEANINGFUL_CELL_MM.toFixed(1)}×${MIN_MEANINGFUL_CELL_MM.toFixed(1)} mm at this print size — full printable detail kept)`
+                          : ` (browser safety cap ${MAX_GRID_CELLS.toLocaleString()} cells)`}
+                        . Each printed pixel is{' '}
+                        <span className="text-[var(--color-chalk)]">
+                          {grid.cellMm.toFixed(3)}×{grid.cellMm.toFixed(3)} mm
+                        </span>
+                        .
                       </>
                     ) : grid ? (
                       <>
-                        One cell per image pixel ({grid.width}×{grid.height},{' '}
-                        {(grid.cellMm).toFixed(3)} mm each). Tiny regions are
-                        left as-is — the slicer can ignore them.
+                        One color cell per image pixel ({grid.width}×
+                        {grid.height}). Each printed pixel is{' '}
+                        <span className="text-[var(--color-chalk)]">
+                          {grid.cellMm.toFixed(3)}×{grid.cellMm.toFixed(3)} mm
+                        </span>{' '}
+                        at this size.
                       </>
                     ) : sourceImg ? (
                       <>
-                        Prefer one cell per pixel (
+                        One color cell per image pixel (
                         {sourceImg.naturalWidth}×{sourceImg.naturalHeight}
-                        ). Images above {MAX_NATIVE_CELLS.toLocaleString()}{' '}
-                        pixels are scaled down automatically on Calculate.
+                        ). Printed pixel size = print width ÷ image width —
+                        set size above, then Calculate.
                       </>
                     ) : (
                       <>
-                        Prefer one cell per image pixel. Very large photos are
-                        scaled down automatically so the browser does not run
-                        out of memory.
+                        One color cell per image pixel. Printed pixel size is
+                        taken from the print dimensions you set (up to{' '}
+                        {MAX_PRINT_MM} mm).
                       </>
                     )}
                   </p>

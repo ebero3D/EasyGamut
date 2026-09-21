@@ -8,10 +8,17 @@ export interface ImageGrid {
   sourceHeightPx: number
   widthMm: number
   heightMm: number
+  /** Physical size of one color cell on the print (widthMm / grid width). */
   cellMm: number
-  /** Present when the source was scaled down to fit MAX_NATIVE_CELLS. */
-  downsampledFrom?: { width: number; height: number }
+  /**
+   * Present when the grid is coarser than the source bitmap.
+   * Happens only when the source is finer than the print can resolve, or
+   * the browser safety ceiling is hit — never as an arbitrary quality cut.
+   */
+  limitedFrom?: { width: number; height: number; reason: GridLimitReason }
 }
+
+export type GridLimitReason = 'print-resolution' | 'browser-safety'
 
 export interface ScaleSettings {
   /** Physical width in mm (height derived from aspect) */
@@ -22,8 +29,7 @@ export interface ScaleSettings {
 
 /**
  * When false (default), each source image pixel becomes one color cell and
- * physical cell size is printWidthMm / imageWidthPx. Tiny regions are left
- * as-is for the slicer to ignore.
+ * physical cell size is printWidthMm / imageWidthPx.
  *
  * Set true to restore the older adjustable pixel-size mm control + downsample.
  */
@@ -32,12 +38,31 @@ export const USE_ADJUSTABLE_PIXEL_SIZE = false
 /** Only used when USE_ADJUSTABLE_PIXEL_SIZE is true. */
 const MAX_CELLS_ADJUSTABLE = 96
 
+/** Longest print edge allowed (typical large consumer build plate). */
+export const MAX_PRINT_MM = 400
+
+/** Shortest print edge we allow in the size controls. */
+export const MIN_PRINT_MM = 20
+
+/** Default: fit the image’s long side to this many mm on first upload. */
+export const DEFAULT_PRINT_LONG_SIDE_MM = 200
+
 /**
- * Hard cap for native 1:1 mode. Phone photos (12MP+) at one cell per pixel
- * blow through browser tab memory (solve results + 3MF mesh). ~424² ≈ 180k
- * cells stays under a few seconds and typically under ~1–2 GB peak.
+ * Smallest color cell we treat as printable detail (0.1 × 0.1 mm).
+ * Source pixels finer than this at the chosen print size are sampled down
+ * to this density — so you keep full printable image quality, not less.
  */
-export const MAX_NATIVE_CELLS = 180_000
+export const MIN_MEANINGFUL_CELL_MM = 0.1
+
+/**
+ * Hard ceiling so Calculate + 3MF stay inside browser memory. With greedy
+ * meshing this still supports a large high-detail sheet (up to ~1000²,
+ * i.e. a 100×100 mm print at 0.1 mm pixels).
+ */
+export const MAX_GRID_CELLS = 1_000_000
+
+/** @deprecated Use MAX_GRID_CELLS — kept so older UI strings compile during edit. */
+export const MAX_NATIVE_CELLS = MAX_GRID_CELLS
 
 type ImageWithBlob = HTMLImageElement & { __chromasheetObjectUrl?: string }
 
@@ -90,10 +115,24 @@ export async function loadImageFile(file: File): Promise<HTMLImageElement> {
   }
 }
 
-export function defaultWidthMm(img: HTMLImageElement): number {
-  const aspect = img.naturalWidth / img.naturalHeight
-  if (aspect >= 1) return 80
-  return Math.round(80 * aspect * 10) / 10
+/** Fit the long side of the image to `longSideMm`, clamped to the build plate. */
+export function defaultWidthMm(
+  img: HTMLImageElement,
+  longSideMm: number = DEFAULT_PRINT_LONG_SIDE_MM,
+): number {
+  const sourceW = img.naturalWidth
+  const sourceH = img.naturalHeight
+  const aspect = sourceW / Math.max(1, sourceH)
+  const target = Math.min(MAX_PRINT_MM, Math.max(MIN_PRINT_MM, longSideMm))
+  if (aspect >= 1) {
+    return clampWidthToBuildPlate(target, sourceW, sourceH)
+  }
+  // Portrait: long side is height
+  return clampWidthToBuildPlate(
+    widthFromHeight(target, sourceW, sourceH),
+    sourceW,
+    sourceH,
+  )
 }
 
 export function heightFromWidth(
@@ -114,6 +153,79 @@ export function widthFromHeight(
   return Math.round(heightMm * aspect * 100) / 100
 }
 
+/** Ensure max(width, height) ≤ MAX_PRINT_MM (and ≥ MIN on the long side). */
+export function clampWidthToBuildPlate(
+  widthMm: number,
+  sourceWidthPx: number,
+  sourceHeightPx: number,
+): number {
+  let w = widthMm
+  let h = heightFromWidth(w, sourceWidthPx, sourceHeightPx)
+  const long = Math.max(w, h)
+  if (long > MAX_PRINT_MM) {
+    if (w >= h) {
+      w = MAX_PRINT_MM
+    } else {
+      w = widthFromHeight(MAX_PRINT_MM, sourceWidthPx, sourceHeightPx)
+    }
+    h = heightFromWidth(w, sourceWidthPx, sourceHeightPx)
+  }
+  const shortMin = MIN_PRINT_MM
+  if (Math.max(w, h) < shortMin) {
+    if (w >= h) w = shortMin
+    else w = widthFromHeight(shortMin, sourceWidthPx, sourceHeightPx)
+  }
+  return Math.round(w * 100) / 100
+}
+
+/**
+ * Choose grid resolution:
+ * 1. Prefer one color cell per source pixel (exact match).
+ * 2. If the source is finer than MIN_MEANINGFUL_CELL_MM at this print size,
+ *    sample down to printable resolution only (still image-aligned).
+ * 3. If that still exceeds MAX_GRID_CELLS, fit the safety ceiling.
+ */
+export function chooseGridSize(
+  sourceW: number,
+  sourceH: number,
+  widthMm: number,
+  heightMm: number,
+): {
+  width: number
+  height: number
+  limitedFrom?: ImageGrid['limitedFrom']
+} {
+  let width = Math.max(1, sourceW)
+  let height = Math.max(1, sourceH)
+  let limitedFrom: ImageGrid['limitedFrom']
+
+  const printCapW = Math.max(1, Math.floor(widthMm / MIN_MEANINGFUL_CELL_MM))
+  const printCapH = Math.max(1, Math.floor(heightMm / MIN_MEANINGFUL_CELL_MM))
+  if (width > printCapW || height > printCapH) {
+    const scale = Math.min(printCapW / width, printCapH / height, 1)
+    width = Math.max(1, Math.round(sourceW * scale))
+    height = Math.max(1, Math.round(sourceH * scale))
+    limitedFrom = {
+      width: sourceW,
+      height: sourceH,
+      reason: 'print-resolution',
+    }
+  }
+
+  if (width * height > MAX_GRID_CELLS) {
+    const fitted = fitWithinMaxCells(width, height, MAX_GRID_CELLS)
+    width = fitted.width
+    height = fitted.height
+    limitedFrom = {
+      width: sourceW,
+      height: sourceH,
+      reason: 'browser-safety',
+    }
+  }
+
+  return { width, height, limitedFrom }
+}
+
 function readPixels(
   img: HTMLImageElement,
   gridW: number,
@@ -126,6 +238,8 @@ function readPixels(
   const ctx = canvas.getContext('2d', { willReadFrequently: true })
   if (!ctx) throw new Error('Could not create canvas for image resampling.')
 
+  // Nearest-neighbor when 1:1 (or integer-ish) so color cells match source
+  // pixels exactly. Smooth only when we must sample down.
   ctx.imageSmoothingEnabled = smooth
   if (smooth) ctx.imageSmoothingQuality = 'high'
   ctx.drawImage(img, 0, 0, gridW, gridH)
@@ -147,11 +261,8 @@ function readPixels(
 /**
  * Build a color grid from the source image.
  *
- * Native mode (default): prefer 1 source pixel → 1 cell, but downsample when
- * the image exceeds MAX_NATIVE_CELLS so the browser tab does not run out of
- * memory. Cell size in mm is derived from the print width.
- *
- * Adjustable mode: resample to widthMm / pixelSizeMm cells (legacy).
+ * Native mode (default): one source pixel → one color cell whenever the
+ * print size can resolve it. Physical cell size = widthMm / gridWidth.
  */
 export function resampleToGrid(
   img: HTMLImageElement,
@@ -160,38 +271,41 @@ export function resampleToGrid(
 ): ImageGrid {
   const sourceWidthPx = img.naturalWidth
   const sourceHeightPx = img.naturalHeight
-  const heightMm = heightFromWidth(widthMm, sourceWidthPx, sourceHeightPx)
+  const clampedW = clampWidthToBuildPlate(
+    widthMm,
+    sourceWidthPx,
+    sourceHeightPx,
+  )
+  const heightMm = heightFromWidth(clampedW, sourceWidthPx, sourceHeightPx)
 
   if (!USE_ADJUSTABLE_PIXEL_SIZE) {
-    const fitted = fitWithinMaxCells(
+    const chosen = chooseGridSize(
       sourceWidthPx,
       sourceHeightPx,
-      MAX_NATIVE_CELLS,
+      clampedW,
+      heightMm,
     )
-    const gridW = fitted.width
-    const gridH = fitted.height
-    const downsampled =
-      gridW !== sourceWidthPx || gridH !== sourceHeightPx
-        ? { width: sourceWidthPx, height: sourceHeightPx }
-        : undefined
-    const smooth = Boolean(downsampled)
-    const pixels = readPixels(img, gridW, gridH, smooth)
+    const gridW = chosen.width
+    const gridH = chosen.height
+    const oneToOne =
+      gridW === sourceWidthPx && gridH === sourceHeightPx
+    const pixels = readPixels(img, gridW, gridH, !oneToOne)
     return {
       width: gridW,
       height: gridH,
       pixels,
       sourceWidthPx,
       sourceHeightPx,
-      widthMm,
+      widthMm: clampedW,
       heightMm,
-      cellMm: widthMm / gridW,
-      downsampledFrom: downsampled,
+      cellMm: clampedW / gridW,
+      limitedFrom: chosen.limitedFrom,
     }
   }
 
   // --- Adjustable pixel-size path (revert: set USE_ADJUSTABLE_PIXEL_SIZE true) ---
   const cellMm = Math.max(0.2, pixelSizeMm)
-  let gridW = Math.max(1, Math.round(widthMm / cellMm))
+  let gridW = Math.max(1, Math.round(clampedW / cellMm))
   let gridH = Math.max(1, Math.round(heightMm / cellMm))
 
   const long = Math.max(gridW, gridH)
@@ -208,9 +322,9 @@ export function resampleToGrid(
     pixels,
     sourceWidthPx,
     sourceHeightPx,
-    widthMm,
+    widthMm: clampedW,
     heightMm,
-    cellMm: widthMm / gridW,
+    cellMm: clampedW / gridW,
   }
 }
 
