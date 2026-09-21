@@ -325,6 +325,30 @@ export default function App() {
                 {fileName}
               </p>
             )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-3 w-full"
+              onClick={async () => {
+                try {
+                  const res = await fetch('/sample-stripes.png')
+                  const blob = await res.blob()
+                  const file = new File([blob], 'sample-stripes.png', {
+                    type: 'image/png',
+                  })
+                  await onUpload(file)
+                } catch (e) {
+                  setError(
+                    e instanceof Error
+                      ? e.message
+                      : 'Could not load sample image.',
+                  )
+                  setStatus('error')
+                }
+              }}
+            >
+              Try a sample image
+            </Button>
           </section>
 
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-4">
