@@ -5,8 +5,10 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { Switch } from '@/components/ui/switch'
-import { SheetViewer } from '@/components/viewer/SheetViewer'
-import { WipePreview } from '@/components/viewer/WipePreview'
+import {
+  SheetPreview2D,
+  type PreviewMode,
+} from '@/components/viewer/SheetPreview2D'
 import {
   DEFAULT_FILAMENTS,
   FILAMENT_IDS,
@@ -58,7 +60,8 @@ export default function App() {
   const [grid, setGrid] = useState<ImageGrid | null>(null)
   const [cells, setCells] = useState<CellSolveResult[] | null>(null)
   const [meshes, setMeshes] = useState<TriMesh[]>([])
-  const [wipe, setWipe] = useState(0.55)
+  const [previewMode, setPreviewMode] = useState<PreviewMode>('expected')
+  const [layerIndex, setLayerIndex] = useState(0)
   const [status, setStatus] = useState<Status>('idle')
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
@@ -276,6 +279,10 @@ export default function App() {
 
   const totalLayers = mixLayers + whiteBackingLayers
   const layerHeight = thicknessMm / totalLayers
+
+  useEffect(() => {
+    setLayerIndex((z) => Math.min(z, Math.max(0, totalLayers - 1)))
+  }, [totalLayers])
 
   return (
     <div className="min-h-screen">
@@ -556,7 +563,7 @@ export default function App() {
 
         {/* Center viewer */}
         <section className="flex min-h-[520px] flex-col gap-4">
-          <div className="relative flex-1 overflow-hidden rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/80">
+          <div className="relative flex min-h-[520px] flex-1 flex-col overflow-hidden rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/80">
             {status === 'idle' && (
               <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
                 <p className="font-display text-2xl font-bold text-white">
@@ -579,14 +586,24 @@ export default function App() {
               </div>
             )}
             {(status === 'solving' || status === 'ready') && (
-              <SheetViewer
-                meshes={meshes}
-                filaments={filaments}
+              <SheetPreview2D
                 className="absolute inset-0"
+                grid={grid}
+                cells={cells}
+                predicted={predicted}
+                filaments={filaments}
+                mixLayers={mixLayers}
+                whiteBackingLayers={whiteBackingLayers}
+                borderWidthMm={borderWidthMm}
+                borderRadiusMm={borderRadiusMm}
+                mode={previewMode}
+                onModeChange={setPreviewMode}
+                layerIndex={layerIndex}
+                onLayerIndexChange={setLayerIndex}
               />
             )}
             {status === 'solving' && (
-              <div className="absolute inset-x-0 bottom-0 bg-gradient-to-t from-black/70 to-transparent p-4">
+              <div className="absolute inset-x-0 bottom-0 z-10 bg-gradient-to-t from-black/70 to-transparent p-4">
                 <div className="mb-1 flex justify-between text-xs text-[var(--color-mist)]">
                   <span>Mixing colors…</span>
                   <span>{Math.round(progress * 100)}%</span>
@@ -599,30 +616,6 @@ export default function App() {
                 </div>
               </div>
             )}
-          </div>
-
-          <div className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-            <div className="mb-2 flex items-center justify-between">
-              <Label>Source vs predicted</Label>
-              <span className="text-xs text-[var(--color-fog)]">
-                Drag to compare
-              </span>
-            </div>
-            <div className="mb-2 h-36 overflow-hidden rounded-md bg-[var(--color-ink)]">
-              <WipePreview
-                grid={grid}
-                predicted={predicted}
-                wipe={wipe}
-                className="h-full w-full"
-              />
-            </div>
-            <Slider
-              value={[wipe]}
-              min={0}
-              max={1}
-              step={0.01}
-              onValueChange={([v]) => setWipe(v)}
-            />
           </div>
         </section>
 

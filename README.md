@@ -1,6 +1,6 @@
 # ChromaSheet
 
-Turn a photo into a **translucent CMYBW** (cyan, magenta, yellow, black, white) filament stack for multi-color 3D printing. Preview the mix in your browser, then download a **color-named 3MF** for Bambu Studio, Orca Slicer, or PrusaSlicer.
+Turn a photo into a **translucent CMYBW** (cyan, magenta, yellow, black, white) filament stack for multi-color 3D printing. Preview the expected mix or slide through each layer in your browser, then download a **color-named 3MF** for Bambu Studio, Orca Slicer, or PrusaSlicer.
 
 Images are processed **on your computer** in the browser — they are not uploaded to a server.
 
@@ -61,4 +61,4 @@ npm run build    # outputs dist/ for offline start scripts
 npm run preview  # serve the production build
 ```
 
-Stack: Vite, React, TypeScript, Tailwind, Three.js. Color solving runs in a Web Worker.
+Stack: Vite, React, TypeScript, Tailwind. Color solving runs in a Web Worker. Preview is 2D (expected mix or per-layer slide).

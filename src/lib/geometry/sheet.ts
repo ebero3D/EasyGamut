@@ -65,7 +65,7 @@ function appendBox(
   }
 }
 
-function roundedBorderMask(
+export function roundedBorderMask(
   width: number,
   height: number,
   cellMm: number,
