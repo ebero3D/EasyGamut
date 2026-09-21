@@ -10,14 +10,12 @@ import {
   type PreviewMode,
 } from '@/components/viewer/SheetPreview2D'
 import {
-  DEFAULT_FILAMENTS,
   FILAMENT_IDS,
   type FilamentId,
   type FilamentProfile,
   filamentDisplayColor,
 } from '@/lib/color/filaments'
 import {
-  DEFAULT_FIRST_LAYER,
   type FirstLayerPolicy,
   type FirstLayerSettings,
 } from '@/lib/color/firstLayer'
@@ -38,22 +36,53 @@ import type {
   WorkerRequest,
   WorkerResult,
 } from '@/workers/solveWorker'
+import {
+  clearSettings,
+  DEFAULT_SETTINGS,
+  LAYERS_PER_PATTERN,
+  loadSettings,
+  MAX_PATTERN_REPEATS,
+  MIN_PATTERN_REPEATS,
+  mixLayersFromRepeats,
+  saveSettings,
+  type AppSettings,
+} from '@/lib/settings'
 
 type Status = 'idle' | 'loading' | 'solving' | 'ready' | 'error'
 
+function initialSettings(): AppSettings {
+  if (typeof window === 'undefined') return structuredClone(DEFAULT_SETTINGS)
+  return loadSettings()
+}
+
 export default function App() {
-  const [filaments, setFilaments] =
-    useState<Record<FilamentId, FilamentProfile>>(DEFAULT_FILAMENTS)
-  const [firstLayer, setFirstLayer] =
-    useState<FirstLayerSettings>(DEFAULT_FIRST_LAYER)
-  const [nozzleMm, setNozzleMm] = useState(0.4)
+  const [filaments, setFilaments] = useState(
+    () => initialSettings().filaments,
+  )
+  const [firstLayer, setFirstLayer] = useState(
+    () => initialSettings().firstLayer,
+  )
+  const [nozzleMm, setNozzleMm] = useState(() => initialSettings().nozzleMm)
   const [widthMm, setWidthMm] = useState(80)
-  const [thicknessMm, setThicknessMm] = useState(1.5)
-  const [mixLayers, setMixLayers] = useState(10)
-  const [whiteBackingLayers] = useState(2)
-  const [borderWidthMm, setBorderWidthMm] = useState(1.2)
-  const [borderRadiusMm, setBorderRadiusMm] = useState(3)
+  const [thicknessMm, setThicknessMm] = useState(
+    () => initialSettings().thicknessMm,
+  )
+  const [patternRepeats, setPatternRepeats] = useState(
+    () => initialSettings().patternRepeats,
+  )
+  const [whiteBackingLayers] = useState(
+    () => initialSettings().whiteBackingLayers,
+  )
+  const [borderWidthMm, setBorderWidthMm] = useState(
+    () => initialSettings().borderWidthMm,
+  )
+  const [borderRadiusMm, setBorderRadiusMm] = useState(
+    () => initialSettings().borderRadiusMm,
+  )
   const [scalePercent, setScalePercent] = useState(100)
+  const [settingsNote, setSettingsNote] = useState<string | null>(null)
+
+  const mixLayers = mixLayersFromRepeats(patternRepeats)
 
   const [fileName, setFileName] = useState<string | null>(null)
   const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null)
@@ -141,6 +170,7 @@ export default function App() {
       type: 'solve',
       pixels: grid.pixels,
       mixLayers,
+      patternRepeats,
       whiteBackingLayers,
       firstLayer,
       filaments,
@@ -150,7 +180,7 @@ export default function App() {
     return () => {
       worker.removeEventListener('message', onMessage)
     }
-  }, [grid, mixLayers, whiteBackingLayers, firstLayer, filaments])
+  }, [grid, mixLayers, patternRepeats, whiteBackingLayers, firstLayer, filaments])
 
   // Build meshes when cells ready
   useEffect(() => {
@@ -220,8 +250,58 @@ export default function App() {
     }))
   }
 
+  const currentSettings = useMemo(
+    (): AppSettings => ({
+      filaments,
+      firstLayer,
+      nozzleMm,
+      thicknessMm,
+      patternRepeats,
+      whiteBackingLayers,
+      borderWidthMm,
+      borderRadiusMm,
+    }),
+    [
+      filaments,
+      firstLayer,
+      nozzleMm,
+      thicknessMm,
+      patternRepeats,
+      whiteBackingLayers,
+      borderWidthMm,
+      borderRadiusMm,
+    ],
+  )
+
+  // Remember settings for the next visit
+  useEffect(() => {
+    const t = window.setTimeout(() => {
+      saveSettings(currentSettings)
+      setSettingsNote('Settings will be remembered next time you open ChromaSheet.')
+    }, 400)
+    return () => window.clearTimeout(t)
+  }, [currentSettings])
+
+  const onSaveSettings = () => {
+    saveSettings(currentSettings)
+    setSettingsNote('Settings saved.')
+  }
+
+  const onResetSettings = () => {
+    const d = structuredClone(DEFAULT_SETTINGS)
+    clearSettings()
+    setFilaments(d.filaments)
+    setFirstLayer(d.firstLayer)
+    setNozzleMm(d.nozzleMm)
+    setThicknessMm(d.thicknessMm)
+    setPatternRepeats(d.patternRepeats)
+    setBorderWidthMm(d.borderWidthMm)
+    setBorderRadiusMm(d.borderRadiusMm)
+    setSettingsNote('Restored defaults.')
+  }
+
   const movePriority = (id: FilamentId, dir: -1 | 1) => {
-    setFirstLayer((prev) => {
+    setFirstLayer((prev: FirstLayerSettings) => {
       const order = [...prev.priorityOrder]
       const i = order.indexOf(id)
       const j = i + dir
@@ -449,23 +529,28 @@ export default function App() {
                 />
               </div>
               <div>
-                <Label htmlFor="mix">Mix layers (color pattern ×2)</Label>
+                <Label htmlFor="repeats">Color mix repeats</Label>
                 <Input
-                  id="mix"
+                  id="repeats"
                   type="number"
-                  min={4}
-                  max={20}
-                  step={2}
-                  value={mixLayers}
+                  min={MIN_PATTERN_REPEATS}
+                  max={MAX_PATTERN_REPEATS}
+                  step={1}
+                  value={patternRepeats}
                   onChange={(e) => {
-                    let v = Math.round(Number(e.target.value) || 10)
-                    if (v % 2 !== 0) v += 1
-                    setMixLayers(Math.min(20, Math.max(4, v)))
+                    const v = Math.round(Number(e.target.value) || 2)
+                    setPatternRepeats(
+                      Math.min(
+                        MAX_PATTERN_REPEATS,
+                        Math.max(MIN_PATTERN_REPEATS, v),
+                      ),
+                    )
                   }}
                 />
                 <p className="mt-1 text-xs text-[var(--color-fog)]">
-                  + {whiteBackingLayers} white backing on top = {totalLayers}{' '}
-                  total
+                  Repeat the {LAYERS_PER_PATTERN}-layer mix pattern this many times (1–6).
+                  Currently {mixLayers} mix layers + {whiteBackingLayers} white
+                  backing = {totalLayers} total.
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -513,7 +598,7 @@ export default function App() {
                   size="sm"
                   variant={firstLayer.policy === id ? 'default' : 'secondary'}
                   onClick={() =>
-                    setFirstLayer((p) => ({ ...p, policy: id }))
+                    setFirstLayer((p: FirstLayerSettings) => ({ ...p, policy: id }))
                   }
                 >
                   {label}
@@ -593,6 +678,7 @@ export default function App() {
                 predicted={predicted}
                 filaments={filaments}
                 mixLayers={mixLayers}
+                patternRepeats={patternRepeats}
                 whiteBackingLayers={whiteBackingLayers}
                 borderWidthMm={borderWidthMm}
                 borderRadiusMm={borderRadiusMm}
@@ -621,6 +707,37 @@ export default function App() {
 
         {/* Right: filaments + export */}
         <aside className="flex flex-col gap-5">
+          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-4">
+            <Label className="mb-2 block">Saved settings</Label>
+            <p className="mb-3 text-xs text-[var(--color-fog)]">
+              Filament colors, transmission, nozzle, thickness, mix repeats,
+              border, and bottom-layer order are remembered in this browser.
+            </p>
+            <div className="flex gap-2">
+              <Button
+                variant="default"
+                size="sm"
+                className="flex-1"
+                onClick={onSaveSettings}
+              >
+                Save settings
+              </Button>
+              <Button
+                variant="secondary"
+                size="sm"
+                className="flex-1"
+                onClick={onResetSettings}
+              >
+                Reset defaults
+              </Button>
+            </div>
+            {settingsNote && (
+              <p className="mt-2 text-xs text-[var(--color-signal)]">
+                {settingsNote}
+              </p>
+            )}
+          </section>
+
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-4">
             <Label className="mb-3 block">Tune filaments</Label>
             <div className="space-y-4">
@@ -665,19 +782,25 @@ export default function App() {
                       ))}
                     </div>
                     <div className="mt-2">
-                      <div className="mb-1 flex justify-between text-xs text-[var(--color-fog)]">
-                        <span>Transmission</span>
-                        <span>{f.transmission.toFixed(2)}</span>
-                      </div>
-                      <Slider
-                        value={[f.transmission]}
-                        min={0.05}
-                        max={0.9}
+                      <Label htmlFor={`tx-${id}`}>Transmission</Label>
+                      <Input
+                        id={`tx-${id}`}
+                        type="number"
+                        min={0.01}
+                        max={0.99}
                         step={0.01}
-                        onValueChange={([v]) =>
-                          updateFilament(id, { transmission: v })
-                        }
+                        value={f.transmission}
+                        onChange={(e) => {
+                          const v = Number(e.target.value)
+                          if (Number.isNaN(v)) return
+                          updateFilament(id, {
+                            transmission: Math.min(0.99, Math.max(0.01, v)),
+                          })
+                        }}
                       />
+                      <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                        0.01 = nearly opaque · 0.99 = nearly clear
+                      </p>
                     </div>
                     <div className="mt-2 flex items-center justify-between">
                       <Label>Allow on first layer</Label>

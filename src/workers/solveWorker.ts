@@ -8,6 +8,7 @@ export interface WorkerRequest {
   type: 'solve'
   pixels: Rgb[]
   mixLayers: number
+  patternRepeats: number
   whiteBackingLayers: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>
@@ -38,6 +39,7 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       msg.pixels,
       {
         mixLayers: msg.mixLayers,
+        patternRepeats: msg.patternRepeats,
         whiteBackingLayers: msg.whiteBackingLayers,
         firstLayer: msg.firstLayer,
         filaments: msg.filaments,

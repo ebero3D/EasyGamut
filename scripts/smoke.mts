@@ -28,6 +28,7 @@ async function main() {
 
   const opts = {
     mixLayers: 10,
+    patternRepeats: 2,
     whiteBackingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,

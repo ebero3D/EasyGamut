@@ -17,6 +17,7 @@ interface SheetPreview2DProps {
   predicted: Rgb[] | null
   filaments: Record<FilamentId, FilamentProfile>
   mixLayers: number
+  patternRepeats: number
   whiteBackingLayers: number
   borderWidthMm: number
   borderRadiusMm: number
@@ -44,6 +45,7 @@ export function SheetPreview2D({
   predicted,
   filaments,
   mixLayers,
+  patternRepeats,
   whiteBackingLayers,
   borderWidthMm,
   borderRadiusMm,
@@ -69,15 +71,16 @@ export function SheetPreview2D({
 
   const layerMeta = useMemo(() => {
     const labels: { title: string; subtitle: string }[] = []
+    const repeats = Math.max(1, patternRepeats)
+    const per = mixLayers / repeats
     for (let z = 0; z < mixLayers; z++) {
+      const patternIndex = Math.floor(z / per) + 1
       labels.push({
         title: `Layer ${z + 1}`,
         subtitle:
           z === 0
             ? 'First layer (bottom / bed)'
-            : z < mixLayers / 2
-              ? 'Color mix · pattern 1'
-              : 'Color mix · pattern 2',
+            : `Color mix · repeat ${patternIndex} of ${repeats}`,
       })
     }
     for (let w = 0; w < whiteBackingLayers; w++) {
@@ -87,7 +90,7 @@ export function SheetPreview2D({
       })
     }
     return labels
-  }, [mixLayers, whiteBackingLayers])
+  }, [mixLayers, patternRepeats, whiteBackingLayers])
 
   useEffect(() => {
     const canvas = canvasRef.current

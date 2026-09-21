@@ -5,9 +5,12 @@ import {
   pickFirstLayerFilament,
 } from './firstLayer'
 import { deltaE, predictStackColor } from './forwardModel'
+import { LAYERS_PER_PATTERN } from '../settings'
 
 export interface SolveOptions {
   mixLayers: number
+  /** How many times the base color pattern is repeated (1–6) */
+  patternRepeats: number
   whiteBackingLayers: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>
@@ -42,7 +45,6 @@ function scoreStack(
     opts.whiteBackingLayers,
   )
   const de = deltaE(predicted, target)
-  // Mild preference for fewer unique filaments, but allow up to 5
   const complexity = Math.max(0, uniqueCount(stack) - 3) * 0.35
   return de + complexity
 }
@@ -51,26 +53,23 @@ function tryMotifRepeat(
   target: Rgb,
   first: FilamentId,
   opts: SolveOptions,
-  half: number,
+  motifLen: number,
+  repeats: number,
 ): CellSolveResult | null {
-  if (half < 1 || opts.mixLayers !== half * 2) return null
+  if (motifLen < 1 || repeats < 1) return null
+  if (opts.mixLayers !== motifLen * repeats) return null
 
   const beam = opts.beamWidth ?? 10
   let nodes: BeamNode[] = [{ stack: [first], error: 0 }]
 
-  for (let depth = 1; depth < half; depth++) {
+  for (let depth = 1; depth < motifLen; depth++) {
     const next: BeamNode[] = []
     for (const node of nodes) {
       for (const id of FILAMENT_IDS) {
         const stack = [...node.stack, id]
-        const error = scoreStack(stack, target, {
-          ...opts,
-          mixLayers: half,
-        })
-        // Temporary score using doubled preview
-        const doubled = [...stack, ...stack]
-        const fullErr = scoreStack(doubled, target, opts)
-        next.push({ stack, error: fullErr * 0.7 + error * 0.3 })
+        const repeated = Array.from({ length: repeats }, () => stack).flat()
+        const fullErr = scoreStack(repeated, target, opts)
+        next.push({ stack, error: fullErr })
       }
     }
     next.sort((a, b) => a.error - b.error)
@@ -79,7 +78,7 @@ function tryMotifRepeat(
 
   if (nodes.length === 0) return null
   const bestMotif = nodes[0].stack
-  const stack = [...bestMotif, ...bestMotif]
+  const stack = Array.from({ length: repeats }, () => bestMotif).flat()
   const predicted = predictStackColor(
     stack,
     opts.filaments,
@@ -96,11 +95,14 @@ export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
   const beam = opts.beamWidth ?? 12
   const layers = opts.mixLayers
+  const repeats = Math.max(1, Math.round(opts.patternRepeats || 1))
+  const motifLen =
+    layers % repeats === 0 ? layers / repeats : LAYERS_PER_PATTERN
 
-  // Prefer 2-instance motif when mixLayers is even
-  const half = layers / 2
   const motif =
-    layers % 2 === 0 ? tryMotifRepeat(target, first, opts, half) : null
+    motifLen * repeats === layers
+      ? tryMotifRepeat(target, first, opts, motifLen, repeats)
+      : null
 
   let nodes: BeamNode[] = [{ stack: [first], error: 0 }]
 
@@ -109,10 +111,12 @@ export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
     for (const node of nodes) {
       for (const id of FILAMENT_IDS) {
         const stack = [...node.stack, id]
-        // Partial stacks: pad with white for scoring stability
         const padded = [
           ...stack,
-          ...Array.from({ length: layers - stack.length }, () => 'white' as FilamentId),
+          ...Array.from(
+            { length: layers - stack.length },
+            () => 'white' as FilamentId,
+          ),
         ]
         const error = scoreStack(padded, target, opts)
         next.push({ stack, error })
@@ -136,7 +140,6 @@ export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
     error: deltaE(predicted, target),
   }
 
-  // Prefer motif repeat if within epsilon
   if (motif && motif.error <= unconstrained.error + 2.5) {
     return motif
   }
