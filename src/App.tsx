@@ -24,6 +24,8 @@ import {
   defaultWidthMm,
   heightFromWidth,
   loadImageFile,
+  MAX_NATIVE_CELLS,
+  releaseImageFile,
   resampleToGrid,
   USE_ADJUSTABLE_PIXEL_SIZE,
   widthFromHeight,
@@ -315,7 +317,10 @@ export default function App() {
       baseWidthRef.current = w
       setWidthMm(w)
       setScalePercent(100)
-      setSourceImg(img)
+      setSourceImg((prev) => {
+        releaseImageFile(prev)
+        return img
+      })
       setStatus('idle')
       return img
     } catch (e) {
@@ -934,13 +939,34 @@ export default function App() {
                 <div>
                   <Label>Color cells</Label>
                   <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
-                    One cell per image pixel
-                    {grid
-                      ? ` (${grid.width}×${grid.height}, ${(grid.cellMm).toFixed(3)} mm each).`
-                      : sourceImg
-                        ? ` (${sourceImg.naturalWidth}×${sourceImg.naturalHeight} after Calculate).`
-                        : '.'}{' '}
-                    Tiny regions are left as-is — the slicer can ignore them.
+                    {grid?.downsampledFrom ? (
+                      <>
+                        Source {grid.downsampledFrom.width}×
+                        {grid.downsampledFrom.height} was scaled to{' '}
+                        {grid.width}×{grid.height} so Calculate stays within
+                        browser memory (max {MAX_NATIVE_CELLS.toLocaleString()}{' '}
+                        cells, {(grid.cellMm).toFixed(3)} mm each).
+                      </>
+                    ) : grid ? (
+                      <>
+                        One cell per image pixel ({grid.width}×{grid.height},{' '}
+                        {(grid.cellMm).toFixed(3)} mm each). Tiny regions are
+                        left as-is — the slicer can ignore them.
+                      </>
+                    ) : sourceImg ? (
+                      <>
+                        Prefer one cell per pixel (
+                        {sourceImg.naturalWidth}×{sourceImg.naturalHeight}
+                        ). Images above {MAX_NATIVE_CELLS.toLocaleString()}{' '}
+                        pixels are scaled down automatically on Calculate.
+                      </>
+                    ) : (
+                      <>
+                        Prefer one cell per image pixel. Very large photos are
+                        scaled down automatically so the browser does not run
+                        out of memory.
+                      </>
+                    )}
                   </p>
                 </div>
               )}

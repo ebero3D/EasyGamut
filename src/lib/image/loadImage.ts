@@ -9,6 +9,8 @@ export interface ImageGrid {
   widthMm: number
   heightMm: number
   cellMm: number
+  /** Present when the source was scaled down to fit MAX_NATIVE_CELLS. */
+  downsampledFrom?: { width: number; height: number }
 }
 
 export interface ScaleSettings {
@@ -30,25 +32,61 @@ export const USE_ADJUSTABLE_PIXEL_SIZE = false
 /** Only used when USE_ADJUSTABLE_PIXEL_SIZE is true. */
 const MAX_CELLS_ADJUSTABLE = 96
 
+/**
+ * Hard cap for native 1:1 mode. Phone photos (12MP+) at one cell per pixel
+ * blow through browser tab memory (solve results + 3MF mesh). ~424² ≈ 180k
+ * cells stays under a few seconds and typically under ~1–2 GB peak.
+ */
+export const MAX_NATIVE_CELLS = 180_000
+
+type ImageWithBlob = HTMLImageElement & { __chromasheetObjectUrl?: string }
+
+/** Revoke a previous upload's object URL when replacing the image. */
+export function releaseImageFile(img: HTMLImageElement | null | undefined) {
+  if (!img) return
+  const url = (img as ImageWithBlob).__chromasheetObjectUrl
+  if (url) {
+    URL.revokeObjectURL(url)
+    delete (img as ImageWithBlob).__chromasheetObjectUrl
+  }
+}
+
+function fitWithinMaxCells(
+  sourceW: number,
+  sourceH: number,
+  maxCells: number,
+): { width: number; height: number } {
+  const total = sourceW * sourceH
+  if (total <= maxCells) {
+    return { width: sourceW, height: sourceH }
+  }
+  const scale = Math.sqrt(maxCells / total)
+  let width = Math.max(1, Math.round(sourceW * scale))
+  let height = Math.max(1, Math.round(sourceH * scale))
+  while (width * height > maxCells && (width > 1 || height > 1)) {
+    if (width >= height && width > 1) width -= 1
+    else if (height > 1) height -= 1
+    else break
+  }
+  return { width, height }
+}
+
+/**
+ * Decode an image file without a PNG/base64 round-trip (that alone can OOM
+ * multi-megapixel photos). Keeps a blob URL on the element until released.
+ */
 export async function loadImageFile(file: File): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file)
+  const img = new Image() as ImageWithBlob
+  img.decoding = 'async'
+  img.__chromasheetObjectUrl = url
+  img.src = url
   try {
-    const img = new Image()
-    img.decoding = 'async'
-    img.src = url
     await img.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = img.naturalWidth
-    canvas.height = img.naturalHeight
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('Could not read image pixels.')
-    ctx.drawImage(img, 0, 0)
-    const out = new Image()
-    out.src = canvas.toDataURL('image/png')
-    await out.decode()
-    return out
-  } finally {
-    URL.revokeObjectURL(url)
+    return img
+  } catch (err) {
+    releaseImageFile(img)
+    throw err
   }
 }
 
@@ -109,8 +147,9 @@ function readPixels(
 /**
  * Build a color grid from the source image.
  *
- * Native mode (default): 1 source pixel → 1 cell. Cell size in mm is
- * derived from the print width so the physical sheet matches widthMm.
+ * Native mode (default): prefer 1 source pixel → 1 cell, but downsample when
+ * the image exceeds MAX_NATIVE_CELLS so the browser tab does not run out of
+ * memory. Cell size in mm is derived from the print width.
  *
  * Adjustable mode: resample to widthMm / pixelSizeMm cells (legacy).
  */
@@ -124,9 +163,19 @@ export function resampleToGrid(
   const heightMm = heightFromWidth(widthMm, sourceWidthPx, sourceHeightPx)
 
   if (!USE_ADJUSTABLE_PIXEL_SIZE) {
-    const gridW = Math.max(1, sourceWidthPx)
-    const gridH = Math.max(1, sourceHeightPx)
-    const pixels = readPixels(img, gridW, gridH, false)
+    const fitted = fitWithinMaxCells(
+      sourceWidthPx,
+      sourceHeightPx,
+      MAX_NATIVE_CELLS,
+    )
+    const gridW = fitted.width
+    const gridH = fitted.height
+    const downsampled =
+      gridW !== sourceWidthPx || gridH !== sourceHeightPx
+        ? { width: sourceWidthPx, height: sourceHeightPx }
+        : undefined
+    const smooth = Boolean(downsampled)
+    const pixels = readPixels(img, gridW, gridH, smooth)
     return {
       width: gridW,
       height: gridH,
@@ -136,6 +185,7 @@ export function resampleToGrid(
       widthMm,
       heightMm,
       cellMm: widthMm / gridW,
+      downsampledFrom: downsampled,
     }
   }
 

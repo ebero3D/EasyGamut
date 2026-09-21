@@ -154,8 +154,16 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   const isFilamentId = (id: unknown): id is FilamentId =>
     typeof id === 'string' && id in buckets
 
-  // Build filament volume, then emit Z-merged columns (much fewer boxes)
-  const volume: FilamentId[] = new Array(width * height * totalLayers)
+  // Build filament volume as compact indices, then emit Z-merged columns
+  const FIL_INDEX: Record<FilamentId, number> = {
+    cyan: 0,
+    magenta: 1,
+    yellow: 2,
+    black: 3,
+    white: 4,
+  }
+  const INDEX_FIL: FilamentId[] = ['cyan', 'magenta', 'yellow', 'black', 'white']
+  const volume = new Uint8Array(width * height * totalLayers)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = y * width + x
@@ -168,7 +176,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
           const fromStack = stack?.[z]
           fil = isFilamentId(fromStack) ? fromStack : 'white'
         }
-        volume[(z * height + y) * width + x] = fil
+        volume[(z * height + y) * width + x] = FIL_INDEX[fil]
       }
     }
   }
@@ -177,7 +185,8 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     for (let x = 0; x < width; x++) {
       let z = 0
       while (z < totalLayers) {
-        const fil = volume[(z * height + y) * width + x]
+        const filIdx = volume[(z * height + y) * width + x]
+        const fil = INDEX_FIL[filIdx]
         const bucket = buckets[fil]
         if (!bucket) {
           z += 1
@@ -186,7 +195,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
         let zEnd = z + 1
         while (
           zEnd < totalLayers &&
-          volume[(zEnd * height + y) * width + x] === fil
+          volume[(zEnd * height + y) * width + x] === filIdx
         ) {
           zEnd++
         }

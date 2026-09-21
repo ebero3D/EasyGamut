@@ -47,7 +47,7 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 - **2 white backing layers on top** — still in Layer slide / 3MF; **ignored in Expected output**
 - Thin **black border** with rounded corners
 - Default **layer height** 0.12 mm (total thickness = layers × height)
-- One color cell per image pixel (tiny regions left for the slicer)
+- One color cell per image pixel (tiny regions left for the slicer); photos larger than ~180k pixels are scaled down automatically so the browser does not run out of memory
 - Settings profiles download as `.chromasheet.json` cards you can upload later (version your calibrations)
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print
