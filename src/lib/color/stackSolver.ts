@@ -157,10 +157,10 @@ function scoreEntry(
   targetLab: [number, number, number],
 ): number {
   const de = labDist(entry.lab, targetLab)
-  const complexity = Math.max(0, entry.unique - 3) * 0.35
-  // Prefer tileable motifs when available (same bias as the old beam path).
-  const motifBias = entry.motifFriendly ? 0 : 2.5
-  return de + complexity + motifBias
+  // Mild preference for fewer pigments (printability), but never enough to
+  // drop a needed channel like magenta for a ~2.5 ΔE motif bonus.
+  const complexity = Math.max(0, entry.unique - 3) * 0.2
+  return de + complexity
 }
 
 function quantizeKey(rgb: Rgb): number {
@@ -179,9 +179,14 @@ function findBestEntry(
   for (const entry of palette) {
     if (entry.counts[first] < 1) continue
     const s = scoreEntry(entry, targetLab)
-    if (s < bestScore) {
+    if (s < bestScore - 1e-6) {
       bestScore = s
       best = entry
+    } else if (best && Math.abs(s - bestScore) <= 1e-6) {
+      // Tie-break only: prefer a tileable motif when color match is equal.
+      if (entry.motifFriendly && !best.motifFriendly) {
+        best = entry
+      }
     }
   }
   if (!best) {

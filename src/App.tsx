@@ -51,6 +51,7 @@ import {
   MAX_PATTERN_REPEATS,
   MIN_PATTERN_REPEATS,
   mixLayersFromRepeats,
+  PROFILE_CONTENTS_HINT,
   profileCardToJson,
   profileFileName,
   readProfileFile,
@@ -1160,8 +1161,14 @@ export default function App() {
             <p className="mb-2 text-xs text-[var(--color-fog)]">
               {calibrationMode
                 ? 'Apply corrected colors to this session, or download a profile card to keep a calibrated version.'
-                : 'Download a profile card to keep a version of your filaments and print settings. Upload it later to restore.'}
+                : `Download a profile card to keep ${PROFILE_CONTENTS_HINT.toLowerCase()} Upload it later to restore.`}
             </p>
+            {!calibrationMode && (
+              <p className="mb-2 text-[10px] leading-relaxed text-[var(--color-fog)]">
+                Includes layer height ({layerHeightMm.toFixed(3)} mm) and color
+                mix repeats (×{patternRepeats}).
+              </p>
+            )}
             {!calibrationMode && (
               <div className="mb-2">
                 <Label htmlFor="profile-name">Profile name</Label>

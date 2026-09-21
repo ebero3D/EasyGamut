@@ -103,7 +103,7 @@ export function mixLayersFromRepeats(repeats: number): number {
 }
 
 export const PROFILE_KIND = 'chromasheet.profile' as const
-export const PROFILE_VERSION = 1
+export const PROFILE_VERSION = 2
 
 export interface SettingsProfileCard {
   kind: typeof PROFILE_KIND
@@ -112,6 +112,11 @@ export interface SettingsProfileCard {
   exportedAt: string
   settings: AppSettings
 }
+
+/** Human-readable list of what a profile card stores. */
+export const PROFILE_CONTENTS_HINT =
+  'Filament colors & transmission, layer height, color mix repeats, border, and related print settings.'
+
 
 /** Parse any stored / uploaded settings blob into a safe AppSettings. */
 export function parseAppSettings(raw: unknown): AppSettings {
