@@ -11,7 +11,6 @@ import type { Rgb } from '../src/lib/color/filaments'
 function makePixels(n: number): Rgb[] {
   const out: Rgb[] = new Array(n)
   for (let i = 0; i < n; i++) {
-    // Pseudo-photo variance + some repeats
     const t = (i * 7919) % 256
     out[i] = {
       r: (t * 3) % 256,
@@ -22,11 +21,10 @@ function makePixels(n: number): Rgb[] {
   return out
 }
 
-function run(label: string, n: number, mixLayers: number, patternRepeats: number) {
+function run(label: string, n: number, mixLayers: number) {
   const pixels = makePixels(n)
   const opts = {
     mixLayers,
-    patternRepeats,
     whiteBackingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
@@ -43,7 +41,7 @@ function run(label: string, n: number, mixLayers: number, patternRepeats: number
   )
 }
 
-run('small 96²', 96 * 96, 10, 2)
-run('medium 200²', 200 * 200, 10, 2)
-run('large 300²', 300 * 300, 10, 2)
-run('deep 96² ×15', 96 * 96, 15, 3)
+run('small 96² ×10', 96 * 96, 10)
+run('medium 200² ×10', 200 * 200, 10)
+run('deep 96² ×20', 96 * 96, 20)
+run('deeper 64² ×30', 64 * 64, 30)

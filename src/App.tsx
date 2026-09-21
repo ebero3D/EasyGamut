@@ -46,11 +46,9 @@ import {
   buildProfileCard,
   clearSettings,
   DEFAULT_SETTINGS,
-  LAYERS_PER_PATTERN,
   loadSettings,
-  MAX_PATTERN_REPEATS,
-  MIN_PATTERN_REPEATS,
-  mixLayersFromRepeats,
+  MAX_MIX_LAYERS,
+  MIN_MIX_LAYERS,
   PROFILE_CONTENTS_HINT,
   profileCardToJson,
   profileFileName,
@@ -77,7 +75,7 @@ export default function App() {
   const [pixelSizeMm, setPixelSizeMm] = useState(boot.pixelSizeMm)
   const [widthMm, setWidthMm] = useState(80)
   const [layerHeightMm, setLayerHeightMm] = useState(boot.layerHeightMm)
-  const [patternRepeats, setPatternRepeats] = useState(boot.patternRepeats)
+  const [mixLayers, setMixLayers] = useState(boot.mixLayers)
   const [whiteBackingLayers] = useState(boot.whiteBackingLayers)
   const [borderWidthMm, setBorderWidthMm] = useState(boot.borderWidthMm)
   const [borderRadiusMm, setBorderRadiusMm] = useState(boot.borderRadiusMm)
@@ -97,10 +95,8 @@ export default function App() {
   /** Frozen solve used only while calibrating — locations stay put. */
   const [calGrid, setCalGrid] = useState<ImageGrid | null>(null)
   const [calCells, setCalCells] = useState<CellSolveResult[] | null>(null)
-  const [calMixLayers, setCalMixLayers] = useState(mixLayersFromRepeats(boot.patternRepeats))
-  const [calPatternRepeats, setCalPatternRepeats] = useState(boot.patternRepeats)
+  const [calMixLayers, setCalMixLayers] = useState(boot.mixLayers)
 
-  const mixLayers = mixLayersFromRepeats(patternRepeats)
   const totalLayers = mixLayers + whiteBackingLayers
   const totalThicknessMm = totalLayers * layerHeightMm
   const firstLayer = DEFAULT_FIRST_LAYER
@@ -134,9 +130,6 @@ export default function App() {
   const activeGrid = calibrationMode ? calGrid : grid
   const activeCells = calibrationMode ? calCells : cells
   const activeMixLayers = calibrationMode ? calMixLayers : mixLayers
-  const activePatternRepeats = calibrationMode
-    ? calPatternRepeats
-    : patternRepeats
 
   // In calibration, recompute the preview off the main input path so the
   // updating bar can paint before the mix work runs.
@@ -215,7 +208,7 @@ export default function App() {
     pixelSizeMm,
     widthMm,
     layerHeightMm,
-    patternRepeats,
+    mixLayers,
     borderWidthMm,
     borderRadiusMm,
     filaments,
@@ -288,7 +281,6 @@ export default function App() {
           type: 'solve',
           pixels: nextGrid.pixels,
           mixLayers,
-          patternRepeats,
           whiteBackingLayers,
           firstLayer,
           filaments,
@@ -301,7 +293,6 @@ export default function App() {
       widthMm,
       pixelSizeMm,
       mixLayers,
-      patternRepeats,
       whiteBackingLayers,
       firstLayer,
       filaments,
@@ -375,7 +366,6 @@ export default function App() {
       setCalCells(result.cells)
       setCalGrid(result.grid)
       setCalMixLayers(mixLayers)
-      setCalPatternRepeats(patternRepeats)
       setCalEntering(false)
       setSettingsNote(
         'Calibration mode: tweak corrected colors until the preview matches your print, then save.',
@@ -397,7 +387,6 @@ export default function App() {
     loadCalibrationWheel,
     runCalculate,
     mixLayers,
-    patternRepeats,
   ])
 
   const exitCalibrationMode = () => {
@@ -496,7 +485,7 @@ export default function App() {
       firstLayer: DEFAULT_FIRST_LAYER,
       pixelSizeMm,
       layerHeightMm,
-      patternRepeats,
+      mixLayers,
       whiteBackingLayers,
       borderWidthMm,
       borderRadiusMm,
@@ -505,7 +494,7 @@ export default function App() {
       filaments,
       pixelSizeMm,
       layerHeightMm,
-      patternRepeats,
+      mixLayers,
       whiteBackingLayers,
       borderWidthMm,
       borderRadiusMm,
@@ -516,7 +505,7 @@ export default function App() {
     setFilaments(structuredClone(s.filaments))
     setPixelSizeMm(s.pixelSizeMm)
     setLayerHeightMm(s.layerHeightMm)
-    setPatternRepeats(s.patternRepeats)
+    setMixLayers(s.mixLayers)
     setBorderWidthMm(s.borderWidthMm)
     setBorderRadiusMm(s.borderRadiusMm)
     setStale(true)
@@ -583,7 +572,7 @@ export default function App() {
   const onResetSettings = () => {
     if (calibrationMode) return
     const ok = window.confirm(
-      'Reset all settings to defaults?\n\nThis restores stock filament colors, transmission, layer height, mix repeats, and border settings for this session.',
+      'Reset all settings to defaults?\n\nThis restores stock filament colors, transmission, layer height, mix layer count, and border settings for this session.',
     )
     if (!ok) return
     const d = structuredClone(DEFAULT_SETTINGS)
@@ -1049,26 +1038,27 @@ export default function App() {
                 </p>
               </div>
               <div>
-                <Label htmlFor="repeats">Color mix repeats</Label>
+                <Label htmlFor="mixLayers">Color mix layers</Label>
                 <DeferredNumberInput
-                  id="repeats"
-                  min={MIN_PATTERN_REPEATS}
-                  max={MAX_PATTERN_REPEATS}
+                  id="mixLayers"
+                  min={MIN_MIX_LAYERS}
+                  max={MAX_MIX_LAYERS}
                   step={1}
                   decimals={0}
-                  value={patternRepeats}
+                  value={mixLayers}
                   onCommit={(v) =>
-                    setPatternRepeats(
+                    setMixLayers(
                       Math.min(
-                        MAX_PATTERN_REPEATS,
-                        Math.max(MIN_PATTERN_REPEATS, Math.round(v)),
+                        MAX_MIX_LAYERS,
+                        Math.max(MIN_MIX_LAYERS, Math.round(v)),
                       ),
                     )
                   }
                 />
                 <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                  {LAYERS_PER_PATTERN}-layer CMYBW pattern × {patternRepeats} +{' '}
-                  {whiteBackingLayers} white backing = {totalLayers} layers.
+                  Free CMYBW mix across {mixLayers} layers (any counts). Try
+                  5–20+ to find your best match; + {whiteBackingLayers} white
+                  backing = {totalLayers} total.
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-2">
@@ -1141,7 +1131,6 @@ export default function App() {
                 predicted={predicted}
                 filaments={activeFilaments}
                 mixLayers={activeMixLayers}
-                patternRepeats={activePatternRepeats}
                 whiteBackingLayers={whiteBackingLayers}
                 borderWidthMm={borderWidthMm}
                 borderRadiusMm={borderRadiusMm}
@@ -1166,7 +1155,7 @@ export default function App() {
             {!calibrationMode && (
               <p className="mb-2 text-[10px] leading-relaxed text-[var(--color-fog)]">
                 Includes layer height ({layerHeightMm.toFixed(3)} mm) and color
-                mix repeats (×{patternRepeats}).
+                mix layers ({mixLayers}).
               </p>
             )}
             {!calibrationMode && (

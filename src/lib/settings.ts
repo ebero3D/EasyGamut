@@ -10,10 +10,18 @@ import {
   type FirstLayerSettings,
 } from './color/firstLayer'
 
+/** @deprecated Old repeat-based UI; kept for reading legacy profile cards. */
 export const LAYERS_PER_PATTERN = 5
+/** @deprecated */
 export const MIN_PATTERN_REPEATS = 1
+/** @deprecated */
 export const MAX_PATTERN_REPEATS = 6
+/** @deprecated */
 export const DEFAULT_PATTERN_REPEATS = 2
+
+export const MIN_MIX_LAYERS = 1
+export const MAX_MIX_LAYERS = 40
+export const DEFAULT_MIX_LAYERS = 10
 
 export interface AppSettings {
   filaments: Record<FilamentId, FilamentProfile>
@@ -22,7 +30,8 @@ export interface AppSettings {
   pixelSizeMm: number
   /** Height of one print layer in mm */
   layerHeightMm: number
-  patternRepeats: number
+  /** Number of CMYBW mix layers (free mix; any counts summing to this). */
+  mixLayers: number
   whiteBackingLayers: number
   borderWidthMm: number
   borderRadiusMm: number
@@ -33,7 +42,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   firstLayer: structuredClone(DEFAULT_FIRST_LAYER),
   pixelSizeMm: 1,
   layerHeightMm: 0.12,
-  patternRepeats: DEFAULT_PATTERN_REPEATS,
+  mixLayers: DEFAULT_MIX_LAYERS,
   whiteBackingLayers: 2,
   borderWidthMm: 1.2,
   borderRadiusMm: 3,
@@ -95,6 +104,7 @@ function sanitizeFirstLayer(raw: unknown): FirstLayerSettings {
   return { policy, priorityOrder }
 }
 
+/** @deprecated Prefer storing mixLayers directly. */
 export function mixLayersFromRepeats(repeats: number): number {
   return (
     clamp(Math.round(repeats), MIN_PATTERN_REPEATS, MAX_PATTERN_REPEATS) *
@@ -103,7 +113,7 @@ export function mixLayersFromRepeats(repeats: number): number {
 }
 
 export const PROFILE_KIND = 'chromasheet.profile' as const
-export const PROFILE_VERSION = 2
+export const PROFILE_VERSION = 3
 
 export interface SettingsProfileCard {
   kind: typeof PROFILE_KIND
@@ -115,13 +125,30 @@ export interface SettingsProfileCard {
 
 /** Human-readable list of what a profile card stores. */
 export const PROFILE_CONTENTS_HINT =
-  'Filament colors & transmission, layer height, color mix repeats, border, and related print settings.'
+  'Filament colors & transmission, layer height, mix layer count, border, and related print settings.'
 
+function resolveMixLayers(parsed: Record<string, unknown>): number {
+  if (parsed.mixLayers != null && Number.isFinite(Number(parsed.mixLayers))) {
+    return clamp(Math.round(Number(parsed.mixLayers)), MIN_MIX_LAYERS, MAX_MIX_LAYERS)
+  }
+  // Legacy profile cards stored pattern repeats of a 5-layer motif.
+  if (
+    parsed.patternRepeats != null &&
+    Number.isFinite(Number(parsed.patternRepeats))
+  ) {
+    return clamp(
+      mixLayersFromRepeats(Number(parsed.patternRepeats)),
+      MIN_MIX_LAYERS,
+      MAX_MIX_LAYERS,
+    )
+  }
+  return DEFAULT_MIX_LAYERS
+}
 
 /** Parse any stored / uploaded settings blob into a safe AppSettings. */
 export function parseAppSettings(raw: unknown): AppSettings {
   const parsed =
-    raw && typeof raw === 'object' ? (raw as Partial<AppSettings>) : {}
+    raw && typeof raw === 'object' ? (raw as Record<string, unknown>) : {}
   return {
     filaments: sanitizeFilaments(parsed.filaments),
     firstLayer: sanitizeFirstLayer(parsed.firstLayer),
@@ -144,11 +171,7 @@ export function parseAppSettings(raw: unknown): AppSettings {
       0.04,
       0.4,
     ),
-    patternRepeats: clamp(
-      Math.round(Number(parsed.patternRepeats ?? DEFAULT_PATTERN_REPEATS)),
-      MIN_PATTERN_REPEATS,
-      MAX_PATTERN_REPEATS,
-    ),
+    mixLayers: resolveMixLayers(parsed),
     whiteBackingLayers: clamp(
       Math.round(Number(parsed.whiteBackingLayers ?? 2)),
       1,

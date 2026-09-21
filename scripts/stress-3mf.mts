@@ -28,7 +28,6 @@ console.log(`Solving ${W}x${H} = ${N} cells…`)
 const t0 = performance.now()
 const cells = solveGrid(pixels(N), {
   mixLayers: 10,
-  patternRepeats: 2,
   whiteBackingLayers: 2,
   firstLayer: DEFAULT_FIRST_LAYER,
   filaments: DEFAULT_FILAMENTS,

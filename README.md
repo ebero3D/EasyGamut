@@ -43,7 +43,7 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 ## What the print looks like
 
 - Thin sheet matching your photo’s aspect ratio
-- Color mix layers (default **2 repeats** of a 5-layer CMYBW pattern = 10 mix layers; choose 1–6 repeats). White **can mix** in those layers.
+- Color mix layers (default **10**; choose 1–40). The solver picks any CMYBW counts that best match each pixel. White **can mix** in those layers.
 - **2 white backing layers on top** — still in Layer slide / 3MF; **ignored in Expected output**
 - Thin **black border** with rounded corners
 - Default **layer height** 0.12 mm (total thickness = layers × height)
