@@ -17,7 +17,7 @@ async function main() {
   })
 
   await page.goto('http://127.0.0.1:4521/', { waitUntil: 'networkidle' })
-  await page.getByRole('button', { name: /Try a sample image/i }).click()
+  await page.getByRole('button', { name: /Use calibration wheel/i }).click()
   await page.waitForFunction(
     () => document.body.innerText.includes('Avg ΔE'),
     null,

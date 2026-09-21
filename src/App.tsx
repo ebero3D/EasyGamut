@@ -353,23 +353,23 @@ export default function App() {
               className="mt-3 w-full"
               onClick={async () => {
                 try {
-                  const res = await fetch('/sample-stripes.png')
+                  const res = await fetch('/calibration-wheel.webp')
                   const blob = await res.blob()
-                  const file = new File([blob], 'sample-stripes.png', {
-                    type: 'image/png',
+                  const file = new File([blob], 'calibration-wheel.webp', {
+                    type: 'image/webp',
                   })
                   await onUpload(file)
                 } catch (e) {
                   setError(
                     e instanceof Error
                       ? e.message
-                      : 'Could not load sample image.',
+                      : 'Could not load calibration image.',
                   )
                   setStatus('error')
                 }
               }}
             >
-              Try a sample image
+              Use calibration wheel
             </Button>
           </section>
 
