@@ -19,19 +19,16 @@ function buildModelSettings(meshes: TriMesh[]): string {
   const objects = meshes
     .map((m, i) => {
       const extruder = i + 1
-      return `    <object id="${i + 1}">
-      <metadata key="name" value="${esc(m.name)}"/>
-      <metadata key="extruder" value="${extruder}"/>
-      <metadata key="extruder_color" value=""/>
-    </object>`
+      return `  <object id="${i + 1}">
+    <metadata key="name" value="${esc(m.name)}"/>
+    <metadata key="extruder" value="${extruder}"/>
+  </object>`
     })
     .join('\n')
 
   return `<?xml version="1.0" encoding="UTF-8"?>
 <config>
-  <object id="1" instances_count="1">
 ${objects}
-  </object>
 </config>
 `
 }
