@@ -298,8 +298,8 @@ export default function App() {
             </p>
             <p className="mt-2 max-w-xl text-sm text-[var(--color-fog)] md:text-base">
               Turn a photo into a translucent CMYBW filament stack — preview the
-              mix, then download a color-named 3MF for Bambu Studio, Orca, or
-              PrusaSlicer.
+              expected mix or slide through each layer, then download a
+              color-named 3MF for Bambu Studio, Orca, or PrusaSlicer.
             </p>
           </div>
           <div className="flex items-center gap-2 text-xs text-[var(--color-fog)]">

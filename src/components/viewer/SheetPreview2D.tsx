@@ -174,11 +174,14 @@ export function SheetPreview2D({
             Upload a photo to preview
           </div>
         ) : (
-          <div className="flex h-full w-full items-center justify-center p-3">
+          <div className="flex h-full w-full items-center justify-center p-4">
             <canvas
               ref={canvasRef}
-              className="max-h-full max-w-full"
-              style={{ imageRendering: 'pixelated' }}
+              className="max-h-full w-full object-contain"
+              style={{
+                imageRendering: 'pixelated',
+                aspectRatio: `${grid.width} / ${grid.height}`,
+              }}
             />
           </div>
         )}
