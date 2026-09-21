@@ -11,6 +11,7 @@ import {
 } from '@/components/viewer/SheetPreview2D'
 import {
   FILAMENT_IDS,
+  MIX_FILAMENT_IDS,
   type FilamentId,
   type FilamentProfile,
   filamentDisplayColor,
@@ -558,9 +559,10 @@ export default function App() {
                   }}
                 />
                 <p className="mt-1 text-xs text-[var(--color-fog)]">
-                  Repeat the {LAYERS_PER_PATTERN}-layer mix pattern this many times (1–6).
-                  Currently {mixLayers} mix layers + {whiteBackingLayers} white
-                  backing = {totalLayers} total.
+                  Repeat the {LAYERS_PER_PATTERN}-layer CMYK mix pattern this many
+                  times (1–6). White is only used as top backing, not in the
+                  mix. Currently {mixLayers} mix layers + {whiteBackingLayers}{' '}
+                  white backing = {totalLayers} total.
                 </p>
               </div>
               <div className="grid grid-cols-2 gap-3">
@@ -621,7 +623,9 @@ export default function App() {
                 : 'Drag priority with the arrows — top of the list claims the first layer.'}
             </p>
             <ul className="space-y-2">
-              {firstLayer.priorityOrder.map((id, index) => (
+              {firstLayer.priorityOrder
+                .filter((id) => MIX_FILAMENT_IDS.includes(id))
+                .map((id, index) => (
                 <li
                   key={id}
                   className="flex items-center gap-2 rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)]/50 px-2 py-1.5"
@@ -831,15 +835,22 @@ export default function App() {
                       0.01 = nearly opaque · 0.99 = nearly clear
                     </p>
                   </div>
-                  <div className="mt-2 flex items-center justify-between">
-                    <Label>Allow on first layer</Label>
-                    <Switch
-                      checked={f.allowOnFirstLayer}
-                      onCheckedChange={(v) =>
-                        updateFilament(id, { allowOnFirstLayer: v })
-                      }
-                    />
-                  </div>
+                  {id === 'white' ? (
+                    <p className="mt-3 text-xs text-[var(--color-fog)]">
+                      White is backing-only — it sits on top of the translucent
+                      mix and is never used as a mix color.
+                    </p>
+                  ) : (
+                    <div className="mt-2 flex items-center justify-between">
+                      <Label>Allow on first layer</Label>
+                      <Switch
+                        checked={f.allowOnFirstLayer}
+                        onCheckedChange={(v) =>
+                          updateFilament(id, { allowOnFirstLayer: v })
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               )
             })()}

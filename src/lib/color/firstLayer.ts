@@ -1,19 +1,18 @@
-import type { FilamentId } from './filaments'
-import { FILAMENT_IDS } from './filaments'
+import type { FilamentId, FilamentProfile, Rgb } from './filaments'
+import { MIX_FILAMENT_IDS } from './filaments'
 import { deltaE } from './forwardModel'
-import type { FilamentProfile, Rgb } from './filaments'
 
 export type FirstLayerPolicy = 'closest' | 'fixed'
 
 export interface FirstLayerSettings {
   policy: FirstLayerPolicy
-  /** Highest priority first — used when policy is `fixed` */
+  /** Highest priority first — used when policy is `fixed` (mix filaments only) */
   priorityOrder: FilamentId[]
 }
 
 export const DEFAULT_FIRST_LAYER: FirstLayerSettings = {
   policy: 'closest',
-  priorityOrder: [...FILAMENT_IDS],
+  priorityOrder: [...MIX_FILAMENT_IDS],
 }
 
 export function closestFilament(
@@ -39,10 +38,10 @@ export function pickFirstLayerFilament(
   settings: FirstLayerSettings,
   candidates?: FilamentId[],
 ): FilamentId {
-  const pool = (candidates ?? FILAMENT_IDS).filter(
-    (id) => filaments[id].allowOnFirstLayer,
+  const pool = (candidates ?? MIX_FILAMENT_IDS).filter(
+    (id) => id !== 'white' && filaments[id].allowOnFirstLayer,
   )
-  const allowed = pool.length > 0 ? pool : FILAMENT_IDS
+  const allowed = pool.length > 0 ? pool : [...MIX_FILAMENT_IDS]
 
   if (settings.policy === 'closest') {
     return closestFilament(target, filaments, allowed)

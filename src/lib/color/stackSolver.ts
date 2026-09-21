@@ -1,5 +1,5 @@
 import type { FilamentId, FilamentProfile, Rgb } from './filaments'
-import { FILAMENT_IDS } from './filaments'
+import { MIX_FILAMENT_IDS } from './filaments'
 import {
   type FirstLayerSettings,
   pickFirstLayerFilament,
@@ -65,7 +65,7 @@ function tryMotifRepeat(
   for (let depth = 1; depth < motifLen; depth++) {
     const next: BeamNode[] = []
     for (const node of nodes) {
-      for (const id of FILAMENT_IDS) {
+      for (const id of MIX_FILAMENT_IDS) {
         const stack = [...node.stack, id]
         const repeated = Array.from({ length: repeats }, () => stack).flat()
         const fullErr = scoreStack(repeated, target, opts)
@@ -90,6 +90,7 @@ function tryMotifRepeat(
 /**
  * Solve best translucent stack for one target color.
  * Slot 0 is locked by first-layer policy.
+ * Mix layers use CMYK only — white is backing-only, never mixed into the stack.
  */
 export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
@@ -109,14 +110,12 @@ export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   for (let depth = 1; depth < layers; depth++) {
     const next: BeamNode[] = []
     for (const node of nodes) {
-      for (const id of FILAMENT_IDS) {
+      for (const id of MIX_FILAMENT_IDS) {
         const stack = [...node.stack, id]
+        const pad = stack[stack.length - 1] ?? 'black'
         const padded = [
           ...stack,
-          ...Array.from(
-            { length: layers - stack.length },
-            () => 'white' as FilamentId,
-          ),
+          ...Array.from({ length: layers - stack.length }, () => pad),
         ]
         const error = scoreStack(padded, target, opts)
         next.push({ stack, error })

@@ -1,6 +1,7 @@
 import {
   DEFAULT_FILAMENTS,
   FILAMENT_IDS,
+  MIX_FILAMENT_IDS,
   type FilamentId,
   type FilamentProfile,
 } from './color/filaments'
@@ -9,7 +10,7 @@ import {
   type FirstLayerSettings,
 } from './color/firstLayer'
 
-export const LAYERS_PER_PATTERN = 5
+export const LAYERS_PER_PATTERN = 4
 export const MIN_PATTERN_REPEATS = 1
 export const MAX_PATTERN_REPEATS = 6
 export const DEFAULT_PATTERN_REPEATS = 2
@@ -80,15 +81,15 @@ function sanitizeFirstLayer(raw: unknown): FirstLayerSettings {
   const policy = obj.policy === 'fixed' ? 'fixed' : 'closest'
   const order = Array.isArray(obj.priorityOrder)
     ? obj.priorityOrder.filter((id: unknown): id is FilamentId =>
-        FILAMENT_IDS.includes(id as FilamentId),
+        MIX_FILAMENT_IDS.includes(id as FilamentId),
       )
     : []
   const priorityOrder =
-    order.length === FILAMENT_IDS.length
+    order.length === MIX_FILAMENT_IDS.length
       ? order
       : [
           ...order,
-          ...FILAMENT_IDS.filter((id: FilamentId) => !order.includes(id)),
+          ...MIX_FILAMENT_IDS.filter((id: FilamentId) => !order.includes(id)),
         ]
   return { policy, priorityOrder }
 }

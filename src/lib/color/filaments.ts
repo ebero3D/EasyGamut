@@ -28,6 +28,14 @@ export const FILAMENT_IDS: FilamentId[] = [
   'white',
 ]
 
+/** Filaments allowed in color-mix layers (white is backing-only). */
+export const MIX_FILAMENT_IDS: FilamentId[] = [
+  'cyan',
+  'magenta',
+  'yellow',
+  'black',
+]
+
 export const DEFAULT_FILAMENTS: Record<FilamentId, FilamentProfile> = {
   cyan: {
     id: 'cyan',
@@ -62,7 +70,7 @@ export const DEFAULT_FILAMENTS: Record<FilamentId, FilamentProfile> = {
     name: 'White',
     rgb: { r: 245, g: 247, b: 250 },
     transmission: 0.55,
-    allowOnFirstLayer: true,
+    allowOnFirstLayer: false,
   },
 }
 

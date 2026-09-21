@@ -27,7 +27,7 @@ async function main() {
   }
 
   const opts = {
-    mixLayers: 10,
+    mixLayers: 8,
     patternRepeats: 2,
     whiteBackingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
@@ -56,7 +56,7 @@ async function main() {
     height: h,
     cellMm: 0.4,
     cells,
-    mixLayers: 10,
+    mixLayers: 8,
     whiteBackingLayers: 2,
     totalThicknessMm: 1.5,
     borderWidthMm: 1.2,
