@@ -72,8 +72,8 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
     group.position.set(-maxX / 2, -maxY / 2, -maxZ / 2)
 
     const span = Math.max(maxX, maxY, 1)
-    // Look mostly from above so the multicolor face is readable
-    camera.position.set(span * 0.05, -span * 0.55, span * 0.95)
+    // View from below (first-layer / print face) so colors aren't hidden by white backing
+    camera.position.set(span * 0.08, -span * 0.65, -span * 0.7)
     camera.up.set(0, 0, 1)
     camera.lookAt(0, 0, 0)
 
@@ -81,7 +81,7 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
     let t0 = performance.now()
     let dragging = false
     let lastX = 0
-    let rotZ = 0.15
+    let rotZ = 0.2
 
     const onDown = (e: PointerEvent) => {
       dragging = true
@@ -107,9 +107,9 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
 
     const animate = (now: number) => {
       const t = (now - t0) / 1000
-      const idle = dragging ? 0 : Math.sin(t * 0.4) * 0.08
+      const idle = dragging ? 0 : Math.sin(t * 0.35) * 0.1
       group.rotation.z = rotZ + idle
-      group.rotation.x = 0.18
+      group.rotation.x = -0.25
       renderer.render(scene, camera)
       frame = requestAnimationFrame(animate)
     }
