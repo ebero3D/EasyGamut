@@ -61,22 +61,29 @@ function roundChannel(n: number): number {
   return Math.round(clamp01(n, 0, 255))
 }
 
-/** Soft-saturate ink density so extra layers deepen without instantly crushing. */
+/** Soft-saturate so a full stack of one ink reaches deep color. */
 function softDensity(d: number, scale = 1.15): number {
   if (d <= 0) return 0
   return 1 - Math.exp(-d * scale)
 }
 
 /**
+ * Reference stack depth for absorption strength. Fractions of the mix are
+ * scaled to this so 1/5 cyan at 5 layers ≈ 2/10 cyan at 10 layers — more
+ * layers add finer steps instead of washing every sparse tint toward white.
+ */
+const REF_STACK = 5
+
+/**
  * Subtractive CMYKW mix for the visualizer / solver.
  *
  * Cyan absorbs red, magenta absorbs green, yellow absorbs blue (classic CMYK).
- * Black absorbs all channels. White lightens by blending toward white filament
- * in proportion to white vs pigment density (smooth pastel ladder).
+ * Black absorbs all channels. White lightens by blend toward white filament.
+ * Appearance depends on **layer fractions** (counts / stack length), so raising
+ * mix layer count refines the gamut instead of collapsing pastels to white.
  * Layer order does not matter — only counts.
  *
- * Mono-pigment stacks (no white) return that filament’s calibrated RGB so
- * Expected swatches match the tuned colors exactly.
+ * Mono-pigment stacks (no white) return that filament’s calibrated RGB.
  */
 export function predictStackColor(
   stack: FilamentId[],
@@ -85,69 +92,78 @@ export function predictStackColor(
 ): Rgb {
   void whiteBackingLayersOrOpts
 
-  let cDens = 0
-  let mDens = 0
-  let yDens = 0
-  let kDens = 0
-  let wDens = 0
-  const pigmentIds = new Set<FilamentId>()
+  const n = Math.max(1, stack.length)
+  let cCount = 0
+  let mCount = 0
+  let yCount = 0
+  let kCount = 0
+  let wCount = 0
 
   for (const id of stack) {
-    const filament = filaments[id]
-    if (!filament) continue
-    const transmission = clamp01(filament.transmission, 0.02, 0.98)
-    const dens = Math.max(0.05, 1 - transmission)
-    if (id === 'white') {
-      wDens += dens
-      continue
-    }
-    pigmentIds.add(id)
-    if (id === 'cyan') cDens += dens
-    else if (id === 'magenta') mDens += dens
-    else if (id === 'yellow') yDens += dens
-    else if (id === 'black') kDens += dens
+    if (!filaments[id]) continue
+    if (id === 'white') wCount++
+    else if (id === 'cyan') cCount++
+    else if (id === 'magenta') mCount++
+    else if (id === 'yellow') yCount++
+    else if (id === 'black') kCount++
   }
 
   const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 250 }
-  const pigmentDens = cDens + mDens + yDens + kDens
+  const pigmentCount = cCount + mCount + yCount + kCount
+  const pigmentIds = new Set<FilamentId>()
+  if (cCount) pigmentIds.add('cyan')
+  if (mCount) pigmentIds.add('magenta')
+  if (yCount) pigmentIds.add('yellow')
+  if (kCount) pigmentIds.add('black')
 
-  // White-only (or empty) stacks — Expected shows the mix itself.
-  if (pigmentIds.size === 0) {
-    if (wDens <= 0) return { r: 0, g: 0, b: 0 }
+  if (pigmentCount === 0) {
+    if (wCount <= 0) return { r: 0, g: 0, b: 0 }
     return { r: whiteRgb.r, g: whiteRgb.g, b: whiteRgb.b }
   }
 
-  // Exact filament color for a single pigment with no white
-  if (pigmentIds.size === 1 && wDens <= 0) {
+  // Exact filament color for a pure pigment stack
+  if (pigmentIds.size === 1 && wCount === 0) {
     const only = filaments[[...pigmentIds][0]].rgb
     return { r: only.r, g: only.g, b: only.b }
   }
 
-  /**
-   * Fraction of the mix that is white, by density. Using a gentle curve so
-   * 1 pigment + many whites stays a visible pastel (not nearly pure white).
-   * wash^0.85 keeps mid mixes chromatic; never snaps to white until pigment → 0.
-   */
-  const whiteFraction =
-    wDens <= 0
-      ? 0
-      : Math.pow(wDens / (wDens + pigmentDens + 1e-9), 0.85)
+  const cFrac = cCount / n
+  const mFrac = mCount / n
+  const yFrac = yCount / n
+  const kFrac = kCount / n
+  const wFrac = wCount / n
 
-  // Single pigment + white: smooth tint ladder (pastel → full color)
+  // Transmission-weighted ink strength per unit fraction
+  const inkStrength = (id: FilamentId) => {
+    const t = clamp01(filaments[id].transmission, 0.02, 0.98)
+    return Math.max(0.35, 1 - t) * REF_STACK
+  }
+
+  /**
+   * White blend from layer fraction. Keep pastels visible: even a single
+   * pigment layer among many whites stays tinted (pigmentFrac = 1/N).
+   */
+  const whiteFraction = wCount === 0 ? 0 : Math.pow(wFrac, 0.9)
+
+  // Single pigment + white: lerp by pigment fraction of the stack
   if (pigmentIds.size === 1) {
-    const only = filaments[[...pigmentIds][0]].rgb
+    const onlyId = [...pigmentIds][0]
+    const only = filaments[onlyId].rgb
+    const pigmentFrac = pigmentCount / n
+    // Slightly boost chroma so 1/N still reads as a clear tint
+    const mix = Math.pow(1 - pigmentFrac, 0.9)
     return {
-      r: roundChannel(only.r * (1 - whiteFraction) + whiteRgb.r * whiteFraction),
-      g: roundChannel(only.g * (1 - whiteFraction) + whiteRgb.g * whiteFraction),
-      b: roundChannel(only.b * (1 - whiteFraction) + whiteRgb.b * whiteFraction),
+      r: roundChannel(only.r * (1 - mix) + whiteRgb.r * mix),
+      g: roundChannel(only.g * (1 - mix) + whiteRgb.g * mix),
+      b: roundChannel(only.b * (1 - mix) + whiteRgb.b * mix),
     }
   }
 
-  // Multi-pigment: build CMYK from inks only, then lean toward white.
-  const C = softDensity(cDens)
-  const M = softDensity(mDens)
-  const Y = softDensity(yDens)
-  const K = softDensity(kDens * 1.2)
+  // Multi-pigment CMYK from fractions × reference depth
+  const C = softDensity(cFrac * inkStrength('cyan'))
+  const M = softDensity(mFrac * inkStrength('magenta'))
+  const Y = softDensity(yFrac * inkStrength('yellow'))
+  const K = softDensity(kFrac * inkStrength('black') * 1.15)
 
   let r = (1 - C) * (1 - K)
   let g = (1 - M) * (1 - K)
