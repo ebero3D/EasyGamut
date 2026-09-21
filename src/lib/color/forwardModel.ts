@@ -48,28 +48,20 @@ export function deltaE(a: Rgb, b: Rgb): number {
 
 /**
  * Predict appearance looking from the bottom (first layer) toward white backing on top.
- * Light reflects from white backing and transmits down through mix layers.
+ *
+ * The final white backing layers are an opaque reflector behind the translucent mix —
+ * they do not get optically “mixed in” as extra translucent white. White filament in
+ * the mix stack itself is still allowed and applied like any other mix color.
  */
 export function predictStackColor(
   stack: FilamentId[],
   filaments: Record<FilamentId, FilamentProfile>,
-  whiteBackingLayers = 2,
+  _whiteBackingLayers = 2,
 ): Rgb {
-  const white = filaments.white
-  let lin = rgbToLinear(white.rgb)
+  // Opaque white backing (reflector), not translucent mix
+  let lin = rgbToLinear(filaments.white.rgb)
 
-  // Extra white backing layers on top — slightly reduce remaining transmission
-  for (let i = 0; i < whiteBackingLayers; i++) {
-    const t = Math.min(0.92, white.transmission + 0.25)
-    const fl = rgbToLinear(white.rgb)
-    lin = [
-      lin[0] * t + fl[0] * (1 - t),
-      lin[1] * t + fl[1] * (1 - t),
-      lin[2] * t + fl[2] * (1 - t),
-    ]
-  }
-
-  // Traverse mix stack from top (near white) down to bottom (viewer)
+  // Traverse mix stack from top (near backing) down to bottom (viewer)
   for (let i = stack.length - 1; i >= 0; i--) {
     const f = filaments[stack[i]]
     const t = Math.min(0.95, Math.max(0.02, f.transmission))

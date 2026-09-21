@@ -10,7 +10,7 @@ import {
   type FirstLayerSettings,
 } from './color/firstLayer'
 
-export const LAYERS_PER_PATTERN = 4
+export const LAYERS_PER_PATTERN = 5
 export const MIN_PATTERN_REPEATS = 1
 export const MAX_PATTERN_REPEATS = 6
 export const DEFAULT_PATTERN_REPEATS = 2

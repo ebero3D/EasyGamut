@@ -6,7 +6,7 @@ export type FirstLayerPolicy = 'closest' | 'fixed'
 
 export interface FirstLayerSettings {
   policy: FirstLayerPolicy
-  /** Highest priority first — used when policy is `fixed` (mix filaments only) */
+  /** Highest priority first — used when policy is `fixed` */
   priorityOrder: FilamentId[]
 }
 
@@ -39,7 +39,7 @@ export function pickFirstLayerFilament(
   candidates?: FilamentId[],
 ): FilamentId {
   const pool = (candidates ?? MIX_FILAMENT_IDS).filter(
-    (id) => id !== 'white' && filaments[id].allowOnFirstLayer,
+    (id) => filaments[id].allowOnFirstLayer,
   )
   const allowed = pool.length > 0 ? pool : [...MIX_FILAMENT_IDS]
 

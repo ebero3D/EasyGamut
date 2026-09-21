@@ -90,7 +90,8 @@ function tryMotifRepeat(
 /**
  * Solve best translucent stack for one target color.
  * Slot 0 is locked by first-layer policy.
- * Mix layers use CMYK only — white is backing-only, never mixed into the stack.
+ * Mix layers may use any CMYBW filament; the separate white backing layers
+ * are not part of this stack.
  */
 export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
