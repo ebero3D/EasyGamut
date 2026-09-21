@@ -109,15 +109,12 @@ export function predictStackColor(
 
   const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 250 }
 
-  // White-only (or empty) stacks
+  // White-only (or empty) stacks — Expected shows the mix itself, not over a
+  // dark void. White filament must read as white (grey here made light areas
+  // look muddy and steered the solver away from all-white stacks).
   if (pigmentIds.size === 0) {
     if (wDens <= 0) return { r: 0, g: 0, b: 0 }
-    const opacity = Math.min(1, softDensity(wDens) / (softDensity(wDens) + 0.22))
-    return {
-      r: roundChannel(whiteRgb.r * opacity),
-      g: roundChannel(whiteRgb.g * opacity),
-      b: roundChannel(whiteRgb.b * opacity),
-    }
+    return { r: whiteRgb.r, g: whiteRgb.g, b: whiteRgb.b }
   }
 
   // Exact filament color for a single pigment with no white wash
@@ -132,17 +129,18 @@ export function predictStackColor(
   let K = softDensity(kDens * 1.2)
 
   if (wDens > 0) {
-    const wash = Math.min(0.88, softDensity(wDens) * 0.92)
+    // Stronger wash so heavy white counts actually lighten toward whiteRgb.
+    const wash = Math.min(0.95, softDensity(wDens * 1.15) * 0.98)
     C *= 1 - wash
     M *= 1 - wash
     Y *= 1 - wash
-    K *= 1 - wash * 0.55
+    K *= 1 - wash * 0.7
   }
 
   // Single pigment + white: lerp filament → white by wash amount
   if (pigmentIds.size === 1 && wDens > 0) {
     const only = filaments[[...pigmentIds][0]].rgb
-    const wash = Math.min(0.92, softDensity(wDens) * 0.95)
+    const wash = Math.min(0.97, softDensity(wDens * 1.15) * 0.98)
     return {
       r: roundChannel(only.r * (1 - wash) + whiteRgb.r * wash),
       g: roundChannel(only.g * (1 - wash) + whiteRgb.g * wash),
