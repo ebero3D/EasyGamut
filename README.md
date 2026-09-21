@@ -48,7 +48,7 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 - Thin **black border** with rounded corners
 - Default **layer height** 0.12 mm (total thickness = layers × height)
 - One color cell per image pixel (tiny regions left for the slicer)
-- Settings (filaments, transmission, print options) are **saved in this browser** for next time
+- Settings profiles download as `.chromasheet.json` cards you can upload later (version your calibrations)
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, Download, ImagePlus, Loader2, Target, X } from 'lucide-react'
+import { Calculator, Download, ImagePlus, Loader2, Target, Upload, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
 import { LiveNumberInput } from '@/components/ui/live-number-input'
@@ -36,6 +36,7 @@ import type {
   WorkerResult,
 } from '@/workers/solveWorker'
 import {
+  buildProfileCard,
   clearSettings,
   DEFAULT_SETTINGS,
   LAYERS_PER_PATTERN,
@@ -43,7 +44,9 @@ import {
   MAX_PATTERN_REPEATS,
   MIN_PATTERN_REPEATS,
   mixLayersFromRepeats,
-  saveSettings,
+  profileCardToJson,
+  profileFileName,
+  readProfileFile,
   type AppSettings,
 } from '@/lib/settings'
 
@@ -475,6 +478,9 @@ export default function App() {
     }))
   }
 
+  const profileInputRef = useRef<HTMLInputElement | null>(null)
+  const [profileName, setProfileName] = useState('')
+
   const currentSettings = useMemo(
     (): AppSettings => ({
       filaments,
@@ -497,52 +503,85 @@ export default function App() {
     ],
   )
 
-  useEffect(() => {
-    if (calibrationMode) return
-    const t = window.setTimeout(() => {
-      saveSettings(currentSettings)
-      setSettingsNote(
-        'Settings will be remembered next time you open ChromaSheet.',
-      )
-    }, 400)
-    return () => window.clearTimeout(t)
-  }, [currentSettings, calibrationMode])
+  const applySettings = useCallback((s: AppSettings) => {
+    setFilaments(structuredClone(s.filaments))
+    setPixelSizeMm(s.pixelSizeMm)
+    setLayerHeightMm(s.layerHeightMm)
+    setPatternRepeats(s.patternRepeats)
+    setBorderWidthMm(s.borderWidthMm)
+    setBorderRadiusMm(s.borderRadiusMm)
+    setStale(true)
+  }, [])
 
-  const onSaveSettings = () => {
-    saveSettings(currentSettings)
-    setSettingsNote('Settings saved.')
+  const downloadProfileCard = useCallback(
+    (settings: AppSettings, name?: string) => {
+      const card = buildProfileCard(settings, name || profileName || undefined)
+      const blob = new Blob([profileCardToJson(card)], {
+        type: 'application/json',
+      })
+      const url = URL.createObjectURL(blob)
+      const a = document.createElement('a')
+      a.href = url
+      a.download = profileFileName(card)
+      a.click()
+      URL.revokeObjectURL(url)
+      setSettingsNote(`Downloaded profile “${card.name}”.`)
+    },
+    [profileName],
+  )
+
+  const onDownloadProfile = () => {
+    downloadProfileCard(currentSettings)
   }
 
-  const saveCorrectedColors = () => {
+  const onUploadProfile = async (file: File) => {
+    try {
+      const { settings, name } = await readProfileFile(file)
+      applySettings(settings)
+      setProfileName(name)
+      setCorrectedFilaments(cloneFilaments(settings.filaments))
+      setSettingsNote(`Loaded profile “${name}”.`)
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not load that profile.')
+      setStatus('error')
+    }
+  }
+
+  const applyCorrectedColors = () => {
     const next = cloneFilaments(correctedFilaments)
     setFilaments(next)
+    setStale(true)
+    setSettingsNote(
+      'Corrected colors applied to this session — download a profile card to keep them.',
+    )
+  }
+
+  const downloadCorrectedProfile = () => {
     const settings: AppSettings = {
       ...currentSettings,
-      filaments: next,
+      filaments: cloneFilaments(correctedFilaments),
     }
-    saveSettings(settings)
-    setSettingsNote(
-      'Corrected colors saved — they now replace your main filament settings.',
+    downloadProfileCard(
+      settings,
+      profileName.trim()
+        ? `${profileName.trim()} (calibrated)`
+        : 'ChromaSheet calibrated',
     )
+    setFilaments(settings.filaments)
     setStale(true)
   }
 
   const onResetSettings = () => {
     if (calibrationMode) return
     const ok = window.confirm(
-      'Reset all settings to defaults?\n\nThis clears saved filament colors, transmission, pixel size, layer height, mix repeats, and border settings in this browser.',
+      'Reset all settings to defaults?\n\nThis restores stock filament colors, transmission, layer height, mix repeats, and border settings for this session.',
     )
     if (!ok) return
     const d = structuredClone(DEFAULT_SETTINGS)
     clearSettings()
-    setFilaments(d.filaments)
-    setPixelSizeMm(d.pixelSizeMm)
-    setLayerHeightMm(d.layerHeightMm)
-    setPatternRepeats(d.patternRepeats)
-    setBorderWidthMm(d.borderWidthMm)
-    setBorderRadiusMm(d.borderRadiusMm)
+    applySettings(d)
+    setProfileName('')
     setSettingsNote('Restored defaults.')
-    setStale(true)
   }
 
   const SCALE_MIN = 25
@@ -1030,27 +1069,60 @@ export default function App() {
 
         <aside className="flex flex-col gap-4">
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-            <Label className="mb-2 block">Saved settings</Label>
+            <Label className="mb-2 block">Settings profiles</Label>
             <p className="mb-2 text-xs text-[var(--color-fog)]">
               {calibrationMode
-                ? 'Save corrected colors to overwrite your main filament RGB and transmission values.'
-                : 'Filament colors, transmission, pixel size, layer height, mix repeats, and border are remembered in this browser.'}
+                ? 'Apply corrected colors to this session, or download a profile card to keep a calibrated version.'
+                : 'Download a profile card to keep a version of your filaments and print settings. Upload it later to restore.'}
             </p>
-            <div className="flex gap-2">
+            {!calibrationMode && (
+              <div className="mb-2">
+                <Label htmlFor="profile-name">Profile name</Label>
+                <input
+                  id="profile-name"
+                  className="mt-1 flex h-9 w-full rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                  placeholder="e.g. Bambu matte CMYBW"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              </div>
+            )}
+            <input
+              ref={profileInputRef}
+              type="file"
+              accept=".json,.chromasheet.json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void onUploadProfile(f)
+              }}
+            />
+            <div className="flex flex-col gap-2">
               {calibrationMode ? (
                 <>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="flex-1"
-                    onClick={saveCorrectedColors}
-                  >
-                    Save corrected
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="flex-1"
+                      onClick={downloadCorrectedProfile}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download profile
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="flex-1"
+                      onClick={applyCorrectedColors}
+                    >
+                      Apply to session
+                    </Button>
+                  </div>
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="flex-1"
+                    className="w-full"
                     onClick={resetCorrectedToMain}
                   >
                     Reset corrected
@@ -1058,18 +1130,28 @@ export default function App() {
                 </>
               ) : (
                 <>
-                  <Button
-                    variant="default"
-                    size="sm"
-                    className="flex-1"
-                    onClick={onSaveSettings}
-                  >
-                    Save settings
-                  </Button>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="flex-1"
+                      onClick={onDownloadProfile}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download profile
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => profileInputRef.current?.click()}
+                    >
+                      <Upload className="h-3.5 w-3.5" /> Upload profile
+                    </Button>
+                  </div>
                   <Button
                     variant="secondary"
                     size="sm"
-                    className="flex-1"
+                    className="w-full"
                     onClick={onResetSettings}
                   >
                     Reset defaults

@@ -102,56 +102,142 @@ export function mixLayersFromRepeats(repeats: number): number {
   )
 }
 
-export function loadSettings(): AppSettings {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY)
-    if (!raw) return structuredClone(DEFAULT_SETTINGS)
-    const parsed = JSON.parse(raw) as Partial<AppSettings>
-    return {
-      filaments: sanitizeFilaments(parsed.filaments),
-      firstLayer: sanitizeFirstLayer(parsed.firstLayer),
-      pixelSizeMm: clamp(
-        Number(
-          parsed.pixelSizeMm ??
-            (parsed as { nozzleMm?: number }).nozzleMm ??
-            1,
-        ),
-        0.2,
-        5,
+export const PROFILE_KIND = 'chromasheet.profile' as const
+export const PROFILE_VERSION = 1
+
+export interface SettingsProfileCard {
+  kind: typeof PROFILE_KIND
+  version: number
+  name: string
+  exportedAt: string
+  settings: AppSettings
+}
+
+/** Parse any stored / uploaded settings blob into a safe AppSettings. */
+export function parseAppSettings(raw: unknown): AppSettings {
+  const parsed =
+    raw && typeof raw === 'object' ? (raw as Partial<AppSettings>) : {}
+  return {
+    filaments: sanitizeFilaments(parsed.filaments),
+    firstLayer: sanitizeFirstLayer(parsed.firstLayer),
+    pixelSizeMm: clamp(
+      Number(
+        parsed.pixelSizeMm ??
+          (parsed as { nozzleMm?: number }).nozzleMm ??
+          1,
       ),
-      layerHeightMm: clamp(
-        Number(
-          parsed.layerHeightMm ??
-            // Migrate old total thickness ≈ 1.5 over ~12 layers
-            ((parsed as { thicknessMm?: number }).thicknessMm != null
-              ? Number((parsed as { thicknessMm?: number }).thicknessMm) / 12
-              : 0.12),
-        ),
-        0.04,
-        0.4,
+      0.2,
+      5,
+    ),
+    layerHeightMm: clamp(
+      Number(
+        parsed.layerHeightMm ??
+          ((parsed as { thicknessMm?: number }).thicknessMm != null
+            ? Number((parsed as { thicknessMm?: number }).thicknessMm) / 12
+            : 0.12),
       ),
-      patternRepeats: clamp(
-        Math.round(Number(parsed.patternRepeats ?? DEFAULT_PATTERN_REPEATS)),
-        MIN_PATTERN_REPEATS,
-        MAX_PATTERN_REPEATS,
-      ),
-      whiteBackingLayers: clamp(
-        Math.round(Number(parsed.whiteBackingLayers ?? 2)),
-        1,
-        4,
-      ),
-      borderWidthMm: clamp(Number(parsed.borderWidthMm ?? 1.2), 0.4, 8),
-      borderRadiusMm: clamp(Number(parsed.borderRadiusMm ?? 3), 0, 40),
-    }
-  } catch {
-    return structuredClone(DEFAULT_SETTINGS)
+      0.04,
+      0.4,
+    ),
+    patternRepeats: clamp(
+      Math.round(Number(parsed.patternRepeats ?? DEFAULT_PATTERN_REPEATS)),
+      MIN_PATTERN_REPEATS,
+      MAX_PATTERN_REPEATS,
+    ),
+    whiteBackingLayers: clamp(
+      Math.round(Number(parsed.whiteBackingLayers ?? 2)),
+      1,
+      4,
+    ),
+    borderWidthMm: clamp(Number(parsed.borderWidthMm ?? 1.2), 0.4, 8),
+    borderRadiusMm: clamp(Number(parsed.borderRadiusMm ?? 3), 0, 40),
   }
 }
 
-export function saveSettings(settings: AppSettings): void {
-  localStorage.setItem(STORAGE_KEY, JSON.stringify(settings))
+export function loadSettings(): AppSettings {
+  return structuredClone(DEFAULT_SETTINGS)
+}
+
+export function buildProfileCard(
+  settings: AppSettings,
+  name?: string,
+): SettingsProfileCard {
+  const stamp = new Date()
+  const label =
+    name?.trim() ||
+    `ChromaSheet ${stamp.toISOString().slice(0, 10)} ${stamp
+      .toTimeString()
+      .slice(0, 5)}`
+  return {
+    kind: PROFILE_KIND,
+    version: PROFILE_VERSION,
+    name: label,
+    exportedAt: stamp.toISOString(),
+    settings: structuredClone(settings),
+  }
+}
+
+export function profileCardToJson(card: SettingsProfileCard): string {
+  return `${JSON.stringify(card, null, 2)}\n`
+}
+
+export function profileFileName(card: SettingsProfileCard): string {
+  const safe = card.name
+    .replace(/[^\w\-]+/g, '-')
+    .replace(/-+/g, '-')
+    .replace(/^-|-$/g, '')
+    .slice(0, 48)
+  return `${safe || 'chromasheet-profile'}.chromasheet.json`
+}
+
+export function parseProfileCard(raw: unknown): {
+  settings: AppSettings
+  name: string
+} {
+  if (!raw || typeof raw !== 'object') {
+    throw new Error('That file is not a ChromaSheet settings profile.')
+  }
+  const obj = raw as Record<string, unknown>
+  // New profile cards wrap settings; also accept a bare AppSettings JSON.
+  if (obj.kind === PROFILE_KIND || obj.settings) {
+    const settings = parseAppSettings(obj.settings ?? obj)
+    const name =
+      typeof obj.name === 'string' && obj.name.trim()
+        ? obj.name.trim()
+        : 'Uploaded profile'
+    return { settings, name }
+  }
+  if (obj.filaments) {
+    return {
+      settings: parseAppSettings(obj),
+      name: 'Uploaded profile',
+    }
+  }
+  throw new Error('That file is not a ChromaSheet settings profile.')
+}
+
+export async function readProfileFile(
+  file: File,
+): Promise<{ settings: AppSettings; name: string }> {
+  const text = await file.text()
+  let parsed: unknown
+  try {
+    parsed = JSON.parse(text)
+  } catch {
+    throw new Error('Could not read that file as JSON.')
+  }
+  return parseProfileCard(parsed)
+}
+
+/** @deprecated Profiles are downloaded as files; localStorage is unused. */
+export function saveSettings(_settings: AppSettings): void {
+  void _settings
 }
 
 export function clearSettings(): void {
-  localStorage.removeItem(STORAGE_KEY)
+  try {
+    localStorage.removeItem(STORAGE_KEY)
+  } catch {
+    /* ignore */
+  }
 }
