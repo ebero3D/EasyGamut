@@ -25,6 +25,8 @@ interface SheetPreview2DProps {
   onModeChange: (mode: PreviewMode) => void
   layerIndex: number
   onLayerIndexChange: (index: number) => void
+  /** Optional note for expected-output toolbar (e.g. calibration mode). */
+  calibrationHint?: boolean
   className?: string
 }
 
@@ -64,6 +66,7 @@ export function SheetPreview2D({
   onModeChange,
   layerIndex,
   onLayerIndexChange,
+  calibrationHint = false,
   className,
 }: SheetPreview2DProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
@@ -178,7 +181,9 @@ export function SheetPreview2D({
         )}
         {mode === 'expected' && (
           <p className="ml-auto text-xs text-[var(--color-fog)]">
-            CMYBW mix only — white backing layers not shown
+            {calibrationHint
+              ? 'Calibration preview — stacks fixed, corrected colors live'
+              : 'CMYBW mix only — white backing layers not shown'}
           </p>
         )}
       </div>

@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, Download, ImagePlus, Loader2 } from 'lucide-react'
+import { Calculator, Download, ImagePlus, Loader2, Target, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
+import { LiveNumberInput } from '@/components/ui/live-number-input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import {
@@ -17,7 +18,7 @@ import {
 import { DEFAULT_FIRST_LAYER } from '@/lib/color/firstLayer'
 import type { CellSolveResult } from '@/lib/color/stackSolver'
 import { downloadBlob } from '@/lib/export/threeMF'
-import { predictStackColor } from '@/lib/color/forwardModel'
+import { deltaE, predictStackColor } from '@/lib/color/forwardModel'
 import { buildSheetMeshes, type TriMesh } from '@/lib/geometry/sheet'
 import {
   defaultWidthMm,
@@ -52,6 +53,12 @@ function initialSettings(): AppSettings {
   return loadSettings()
 }
 
+function cloneFilaments(
+  src: Record<FilamentId, FilamentProfile>,
+): Record<FilamentId, FilamentProfile> {
+  return structuredClone(src)
+}
+
 export default function App() {
   const boot = useMemo(() => initialSettings(), [])
   const [filaments, setFilaments] = useState(boot.filaments)
@@ -66,6 +73,17 @@ export default function App() {
   const [settingsNote, setSettingsNote] = useState<string | null>(null)
   const [editingFilament, setEditingFilament] = useState<FilamentId>('cyan')
   const [stale, setStale] = useState(false)
+  const [calibrationMode, setCalibrationMode] = useState(false)
+  const [correctedFilaments, setCorrectedFilaments] = useState(() =>
+    cloneFilaments(boot.filaments),
+  )
+  const [editingCorrected, setEditingCorrected] =
+    useState<FilamentId>('cyan')
+  /** Frozen solve used only while calibrating — locations stay put. */
+  const [calGrid, setCalGrid] = useState<ImageGrid | null>(null)
+  const [calCells, setCalCells] = useState<CellSolveResult[] | null>(null)
+  const [calMixLayers, setCalMixLayers] = useState(mixLayersFromRepeats(boot.patternRepeats))
+  const [calPatternRepeats, setCalPatternRepeats] = useState(boot.patternRepeats)
 
   const mixLayers = mixLayersFromRepeats(patternRepeats)
   const totalLayers = mixLayers + whiteBackingLayers
@@ -97,19 +115,32 @@ export default function App() {
     )
   }, [widthMm, sourceImg])
 
+  const activeFilaments = calibrationMode ? correctedFilaments : filaments
+  const activeGrid = calibrationMode ? calGrid : grid
+  const activeCells = calibrationMode ? calCells : cells
+  const activeMixLayers = calibrationMode ? calMixLayers : mixLayers
+  const activePatternRepeats = calibrationMode
+    ? calPatternRepeats
+    : patternRepeats
+
   const predicted = useMemo(
     () =>
-      cells
-        ? cells.map((cell) => predictStackColor(cell.stack, filaments))
+      activeCells
+        ? activeCells.map((cell) =>
+            predictStackColor(cell.stack, activeFilaments),
+          )
         : null,
-    [cells, filaments],
+    [activeCells, activeFilaments],
   )
 
   const avgError = useMemo(() => {
-    if (!cells?.length) return null
-    const sum = cells.reduce((a, c) => a + c.error, 0)
-    return sum / cells.length
-  }, [cells])
+    if (!activeCells?.length || !predicted?.length) return null
+    let sum = 0
+    for (let i = 0; i < activeCells.length; i++) {
+      sum += deltaE(predicted[i], activeCells[i].target)
+    }
+    return sum / activeCells.length
+  }, [activeCells, predicted])
 
   /** Unique colors visible in the Expected output (from the subtractive mix). */
   const outputColorCount = useMemo(() => {
@@ -143,80 +174,198 @@ export default function App() {
     filaments,
   ])
 
-  const runCalculate = useCallback(() => {
-    if (!sourceImg) {
-      setError('Upload a photo first.')
-      setStatus('error')
-      return
-    }
+  const runCalculate = useCallback(
+    (
+      imgOverride?: HTMLImageElement,
+      widthOverride?: number,
+    ): Promise<{ cells: CellSolveResult[]; grid: ImageGrid } | null> => {
+      return new Promise((resolve) => {
+        const img = imgOverride ?? sourceImg
+        const wMm = widthOverride ?? widthMm
+        if (!img) {
+          setError('Upload a photo first.')
+          setStatus('error')
+          resolve(null)
+          return
+        }
 
-    let nextGrid: ImageGrid
-    try {
-      nextGrid = resampleToGrid(sourceImg, widthMm, pixelSizeMm)
-      setGrid(nextGrid)
-      // Drop prior solves immediately so preview/mesh code never pairs a new
-      // grid with an old cells array (that crash blanks the whole UI).
-      setCells(null)
-      setMeshes([])
-      setError(null)
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-      setStatus('error')
-      return
-    }
+        let nextGrid: ImageGrid
+        try {
+          nextGrid = resampleToGrid(img, wMm, pixelSizeMm)
+          setGrid(nextGrid)
+          setCells(null)
+          setMeshes([])
+          setError(null)
+        } catch (e) {
+          setError(e instanceof Error ? e.message : String(e))
+          setStatus('error')
+          resolve(null)
+          return
+        }
 
-    if (!workerRef.current) {
-      workerRef.current = new Worker(
-        new URL('./workers/solveWorker.ts', import.meta.url),
-        { type: 'module' },
-      )
-    }
-    const worker = workerRef.current
-    const gen = ++solveGen.current
-    setStatus('solving')
-    setProgress(0)
-    setStale(false)
+        if (!workerRef.current) {
+          workerRef.current = new Worker(
+            new URL('./workers/solveWorker.ts', import.meta.url),
+            { type: 'module' },
+          )
+        }
+        const worker = workerRef.current
+        const gen = ++solveGen.current
+        setStatus('solving')
+        setProgress(0)
+        setStale(false)
 
-    const onMessage = (
-      ev: MessageEvent<WorkerProgress | WorkerResult | WorkerError>,
-    ) => {
-      if (gen !== solveGen.current) return
-      const msg = ev.data
-      if (msg.type === 'progress') {
-        setProgress(msg.done / msg.total)
-      } else if (msg.type === 'result') {
-        setCells(msg.cells)
-        setStatus('ready')
-        setProgress(1)
-        worker.removeEventListener('message', onMessage)
-      } else if (msg.type === 'error') {
-        setError(msg.message)
-        setStatus('error')
-        worker.removeEventListener('message', onMessage)
-      }
-    }
-    worker.addEventListener('message', onMessage)
+        const onMessage = (
+          ev: MessageEvent<WorkerProgress | WorkerResult | WorkerError>,
+        ) => {
+          if (gen !== solveGen.current) return
+          const msg = ev.data
+          if (msg.type === 'progress') {
+            setProgress(msg.done / msg.total)
+          } else if (msg.type === 'result') {
+            setCells(msg.cells)
+            setStatus('ready')
+            setProgress(1)
+            worker.removeEventListener('message', onMessage)
+            resolve({ cells: msg.cells, grid: nextGrid })
+          } else if (msg.type === 'error') {
+            setError(msg.message)
+            setStatus('error')
+            worker.removeEventListener('message', onMessage)
+            resolve(null)
+          }
+        }
+        worker.addEventListener('message', onMessage)
 
-    const req: WorkerRequest = {
-      type: 'solve',
-      pixels: nextGrid.pixels,
+        const req: WorkerRequest = {
+          type: 'solve',
+          pixels: nextGrid.pixels,
+          mixLayers,
+          patternRepeats,
+          whiteBackingLayers,
+          firstLayer,
+          filaments,
+        }
+        worker.postMessage(req)
+      })
+    },
+    [
+      sourceImg,
+      widthMm,
+      pixelSizeMm,
       mixLayers,
       patternRepeats,
       whiteBackingLayers,
       firstLayer,
       filaments,
+    ],
+  )
+
+  const onUpload = useCallback(async (file: File) => {
+    setStatus('loading')
+    setError(null)
+    setFileName(file.name)
+    setCells(null)
+    setMeshes([])
+    setGrid(null)
+    setStale(false)
+    try {
+      const img = await loadImageFile(file)
+      const w = defaultWidthMm(img)
+      baseWidthRef.current = w
+      setWidthMm(w)
+      setScalePercent(100)
+      setSourceImg(img)
+      setStatus('idle')
+      return img
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not read that image.')
+      setStatus('error')
+      return null
     }
-    worker.postMessage(req)
+  }, [])
+
+  const loadCalibrationWheel = useCallback(async () => {
+    const res = await fetch('/calibration-wheel.webp')
+    const blob = await res.blob()
+    const file = new File([blob], 'calibration-wheel.webp', {
+      type: 'image/webp',
+    })
+    return onUpload(file)
+  }, [onUpload])
+
+  const enterCalibrationMode = useCallback(async () => {
+    try {
+      setError(null)
+      setPreviewMode('expected')
+      setCorrectedFilaments(cloneFilaments(filaments))
+      setEditingCorrected(editingFilament)
+
+      let img = sourceImg
+      let w = widthMm
+      if (fileName !== 'calibration-wheel.webp' || !img) {
+        const loaded = await loadCalibrationWheel()
+        if (!loaded) {
+          setStatus('error')
+          return
+        }
+        img = loaded
+        w = defaultWidthMm(loaded)
+      }
+
+      setCalibrationMode(true)
+      const result = await runCalculate(img, w)
+      if (!result) {
+        setCalibrationMode(false)
+        return
+      }
+      setCalCells(result.cells)
+      setCalGrid(result.grid)
+      setCalMixLayers(mixLayers)
+      setCalPatternRepeats(patternRepeats)
+      setSettingsNote(
+        'Calibration mode: tweak corrected colors until the preview matches your print, then save.',
+      )
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : 'Could not enter calibration mode.',
+      )
+      setStatus('error')
+      setCalibrationMode(false)
+    }
   }, [
+    filaments,
+    editingFilament,
+    fileName,
     sourceImg,
     widthMm,
-    pixelSizeMm,
+    loadCalibrationWheel,
+    runCalculate,
     mixLayers,
     patternRepeats,
-    whiteBackingLayers,
-    firstLayer,
-    filaments,
   ])
+
+  const exitCalibrationMode = () => {
+    setCalibrationMode(false)
+    setCalCells(null)
+    setCalGrid(null)
+    setSettingsNote(null)
+  }
+
+  const updateCorrectedFilament = (
+    id: FilamentId,
+    patch: Partial<FilamentProfile>,
+  ) => {
+    setCorrectedFilaments((prev) => ({
+      ...prev,
+      [id]: { ...prev[id], ...patch },
+    }))
+  }
+
+  const resetCorrectedToMain = () => {
+    setCorrectedFilaments(cloneFilaments(filaments))
+    setSettingsNote('Corrected colors reset to current main settings.')
+  }
 
   // Build meshes when cells ready and still match current mix depth + grid.
   // Rebuilding with a longer mixLayers than the solved stacks (or a resized
@@ -263,35 +412,14 @@ export default function App() {
     borderRadiusMm,
   ])
 
-  const onUpload = useCallback(async (file: File) => {
-    setStatus('loading')
-    setError(null)
-    setFileName(file.name)
-    setCells(null)
-    setMeshes([])
-    setGrid(null)
-    setStale(false)
-    try {
-      const img = await loadImageFile(file)
-      const w = defaultWidthMm(img)
-      baseWidthRef.current = w
-      setWidthMm(w)
-      setScalePercent(100)
-      setSourceImg(img)
-      setStatus('idle')
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not read that image.')
-      setStatus('error')
-    }
-  }, [])
-
   const onDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault()
+      if (calibrationMode) return
       const file = e.dataTransfer.files?.[0]
       if (file) void onUpload(file)
     },
-    [onUpload],
+    [onUpload, calibrationMode],
   )
 
   const updateFilament = (id: FilamentId, patch: Partial<FilamentProfile>) => {
@@ -324,6 +452,7 @@ export default function App() {
   )
 
   useEffect(() => {
+    if (calibrationMode) return
     const t = window.setTimeout(() => {
       saveSettings(currentSettings)
       setSettingsNote(
@@ -331,14 +460,29 @@ export default function App() {
       )
     }, 400)
     return () => window.clearTimeout(t)
-  }, [currentSettings])
+  }, [currentSettings, calibrationMode])
 
   const onSaveSettings = () => {
     saveSettings(currentSettings)
     setSettingsNote('Settings saved.')
   }
 
+  const saveCorrectedColors = () => {
+    const next = cloneFilaments(correctedFilaments)
+    setFilaments(next)
+    const settings: AppSettings = {
+      ...currentSettings,
+      filaments: next,
+    }
+    saveSettings(settings)
+    setSettingsNote(
+      'Corrected colors saved — they now replace your main filament settings.',
+    )
+    setStale(true)
+  }
+
   const onResetSettings = () => {
+    if (calibrationMode) return
     const ok = window.confirm(
       'Reset all settings to defaults?\n\nThis clears saved filament colors, transmission, pixel size, layer height, mix repeats, and border settings in this browser.',
     )
@@ -412,9 +556,12 @@ export default function App() {
     }
   }
 
-  const showPreview =
-    (status === 'solving' || status === 'ready') && grid != null
-  const canCalculate = sourceImg != null && status !== 'solving'
+  const showPreview = calibrationMode
+    ? calGrid != null && calCells != null
+    : (status === 'solving' || status === 'ready') && grid != null
+  const canCalculate =
+    sourceImg != null && status !== 'solving' && !calibrationMode
+  const calBusy = calibrationMode && status === 'solving'
 
   return (
     <div className="min-h-screen">
@@ -435,22 +582,34 @@ export default function App() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-fog)]">
+            {calibrationMode && (
+              <span className="rounded-md border border-[var(--color-signal)]/50 bg-[var(--color-signal)]/15 px-2 py-1 text-[var(--color-signal)]">
+                Calibration mode
+              </span>
+            )}
             <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
-              {totalLayers} layers · {layerHeightMm.toFixed(3)} mm each ·{' '}
-              {totalThicknessMm.toFixed(2)} mm thick
+              {(calibrationMode ? calMixLayers : mixLayers) + whiteBackingLayers}{' '}
+              layers · {layerHeightMm.toFixed(3)} mm each ·{' '}
+              {(
+                ((calibrationMode ? calMixLayers : mixLayers) +
+                  whiteBackingLayers) *
+                layerHeightMm
+              ).toFixed(2)}{' '}
+              mm thick
             </span>
-            {outputColorCount != null && status === 'ready' && (
+            {outputColorCount != null &&
+              (calibrationMode || status === 'ready') && (
               <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
                 {outputColorCount} unique output color
                 {outputColorCount === 1 ? '' : 's'}
               </span>
             )}
-            {avgError != null && status === 'ready' && (
+            {avgError != null && (calibrationMode || status === 'ready') && (
               <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
                 Avg ΔE {avgError.toFixed(1)}
               </span>
             )}
-            {stale && status === 'ready' && (
+            {stale && status === 'ready' && !calibrationMode && (
               <span className="rounded-md border border-[var(--color-warn)]/40 bg-[var(--color-slate-panel)] px-2 py-1 text-[var(--color-warn)]">
                 Settings changed — recalculate
               </span>
@@ -484,7 +643,9 @@ export default function App() {
             onDrop={onDrop}
           >
             <Label className="mb-2 block">Photo</Label>
-            <label className="flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--color-slate-line)] bg-[var(--color-ink)]/60 px-3 py-4 text-center transition hover:border-[var(--color-signal)]">
+            <label
+              className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--color-slate-line)] bg-[var(--color-ink)]/60 px-3 py-4 text-center transition hover:border-[var(--color-signal)] ${calibrationMode ? 'pointer-events-none opacity-50' : ''}`}
+            >
               <ImagePlus className="h-6 w-6 text-[var(--color-signal)]" />
               <span className="text-sm text-[var(--color-mist)]">
                 Upload PNG, JPG, or WebP
@@ -493,6 +654,7 @@ export default function App() {
                 type="file"
                 accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/bmp"
                 className="hidden"
+                disabled={calibrationMode}
                 onChange={(e) => {
                   const f = e.target.files?.[0]
                   if (f) void onUpload(f)
@@ -508,23 +670,8 @@ export default function App() {
               variant="secondary"
               size="sm"
               className="mt-2 w-full"
-              onClick={async () => {
-                try {
-                  const res = await fetch('/calibration-wheel.webp')
-                  const blob = await res.blob()
-                  const file = new File([blob], 'calibration-wheel.webp', {
-                    type: 'image/webp',
-                  })
-                  await onUpload(file)
-                } catch (e) {
-                  setError(
-                    e instanceof Error
-                      ? e.message
-                      : 'Could not load calibration image.',
-                  )
-                  setStatus('error')
-                }
-              }}
+              disabled={calibrationMode || status === 'loading'}
+              onClick={() => void loadCalibrationWheel()}
             >
               Use calibration wheel
             </Button>
@@ -532,9 +679,9 @@ export default function App() {
               className="mt-2 w-full"
               size="lg"
               disabled={!canCalculate}
-              onClick={() => runCalculate()}
+              onClick={() => void runCalculate()}
             >
-              {status === 'solving' ? (
+              {status === 'solving' && !calibrationMode ? (
                 <>
                   <Loader2 className="h-4 w-4 animate-spin" /> Calculating…
                 </>
@@ -544,9 +691,46 @@ export default function App() {
                 </>
               )}
             </Button>
+            {calibrationMode ? (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-2 w-full"
+                onClick={exitCalibrationMode}
+              >
+                <X className="h-4 w-4" /> Exit calibration
+              </Button>
+            ) : (
+              <Button
+                variant="secondary"
+                size="sm"
+                className="mt-2 w-full"
+                disabled={status === 'solving' || status === 'loading'}
+                onClick={() => void enterCalibrationMode()}
+              >
+                {calBusy ? (
+                  <>
+                    <Loader2 className="h-4 w-4 animate-spin" /> Opening…
+                  </>
+                ) : (
+                  <>
+                    <Target className="h-4 w-4" /> Calibration mode
+                  </>
+                )}
+              </Button>
+            )}
+            {calibrationMode && (
+              <p className="mt-2 text-[10px] leading-relaxed text-[var(--color-fog)]">
+                Stacks stay fixed from your main filament settings. Corrected
+                colors only change how the preview looks — match your print,
+                then save.
+              </p>
+            )}
           </section>
 
-          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+          <section
+            className={`rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3 ${calibrationMode ? 'pointer-events-none opacity-45' : ''}`}
+          >
             <Label className="mb-2 block">Print size</Label>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -589,7 +773,9 @@ export default function App() {
             </div>
           </section>
 
-          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+          <section
+            className={`rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3 ${calibrationMode ? 'pointer-events-none opacity-45' : ''}`}
+          >
             <Label className="mb-2 block">Print settings</Label>
             <div className="space-y-2">
               <div>
@@ -711,12 +897,12 @@ export default function App() {
             {showPreview && (
               <SheetPreview2D
                 className="absolute inset-0"
-                grid={grid}
-                cells={cells}
+                grid={activeGrid}
+                cells={activeCells}
                 predicted={predicted}
-                filaments={filaments}
-                mixLayers={mixLayers}
-                patternRepeats={patternRepeats}
+                filaments={activeFilaments}
+                mixLayers={activeMixLayers}
+                patternRepeats={activePatternRepeats}
                 whiteBackingLayers={whiteBackingLayers}
                 borderWidthMm={borderWidthMm}
                 borderRadiusMm={borderRadiusMm}
@@ -724,6 +910,7 @@ export default function App() {
                 onModeChange={setPreviewMode}
                 layerIndex={layerIndex}
                 onLayerIndexChange={setLayerIndex}
+                calibrationHint={calibrationMode}
               />
             )}
           </div>
@@ -733,26 +920,50 @@ export default function App() {
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
             <Label className="mb-2 block">Saved settings</Label>
             <p className="mb-2 text-xs text-[var(--color-fog)]">
-              Filament colors, transmission, pixel size, layer height, mix
-              repeats, and border are remembered in this browser.
+              {calibrationMode
+                ? 'Save corrected colors to overwrite your main filament RGB and transmission values.'
+                : 'Filament colors, transmission, pixel size, layer height, mix repeats, and border are remembered in this browser.'}
             </p>
             <div className="flex gap-2">
-              <Button
-                variant="default"
-                size="sm"
-                className="flex-1"
-                onClick={onSaveSettings}
-              >
-                Save settings
-              </Button>
-              <Button
-                variant="secondary"
-                size="sm"
-                className="flex-1"
-                onClick={onResetSettings}
-              >
-                Reset defaults
-              </Button>
+              {calibrationMode ? (
+                <>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="flex-1"
+                    onClick={saveCorrectedColors}
+                  >
+                    Save corrected
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="flex-1"
+                    onClick={resetCorrectedToMain}
+                  >
+                    Reset corrected
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <Button
+                    variant="default"
+                    size="sm"
+                    className="flex-1"
+                    onClick={onSaveSettings}
+                  >
+                    Save settings
+                  </Button>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="flex-1"
+                    onClick={onResetSettings}
+                  >
+                    Reset defaults
+                  </Button>
+                </>
+              )}
             </div>
             {settingsNote && (
               <p className="mt-2 text-xs text-[var(--color-signal)]">
@@ -761,83 +972,180 @@ export default function App() {
             )}
           </section>
 
-          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-            <Label className="mb-2 block">Tune filaments</Label>
-            <p className="mb-2 text-xs text-[var(--color-fog)]">
-              Pick a color to edit. Saved for next visit.
-            </p>
-            <div className="mb-2">
-              <Label htmlFor="filament-pick">Filament</Label>
-              <div className="relative mt-1">
-                <select
-                  id="filament-pick"
-                  className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                  value={editingFilament}
-                  onChange={(e) =>
-                    setEditingFilament(e.target.value as FilamentId)
-                  }
-                >
-                  {FILAMENT_IDS.map((id) => (
-                    <option key={id} value={id}>
-                      {filaments[id].name}
-                    </option>
-                  ))}
-                </select>
-                <span
-                  className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
-                  style={{
-                    background: filamentDisplayColor(
-                      filaments[editingFilament],
-                    ),
-                  }}
-                />
-              </div>
-            </div>
-            {(() => {
-              const id = editingFilament
-              const f = filaments[id]
-              return (
-                <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
-                  <div className="grid grid-cols-3 gap-2">
-                    {(['r', 'g', 'b'] as const).map((ch) => (
-                      <div key={ch}>
-                        <Label>{ch.toUpperCase()}</Label>
-                        <DeferredNumberInput
-                          min={0}
-                          max={255}
-                          step={1}
-                          decimals={0}
-                          value={f.rgb[ch]}
-                          onCommit={(v) =>
-                            updateFilament(id, {
-                              rgb: { ...f.rgb, [ch]: v },
-                            })
-                          }
-                        />
-                      </div>
+          {calibrationMode ? (
+            <section className="rounded-xl border border-[var(--color-signal)]/40 bg-[var(--color-slate-panel)]/90 p-3">
+              <Label className="mb-2 block">Corrected colors</Label>
+              <p className="mb-2 text-xs text-[var(--color-fog)]">
+                Edit live — the calibration preview updates instantly. Magenta
+                stays where magenta was; only the look changes.
+              </p>
+              <div className="mb-2">
+                <Label htmlFor="corrected-pick">Filament</Label>
+                <div className="relative mt-1">
+                  <select
+                    id="corrected-pick"
+                    className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                    value={editingCorrected}
+                    onChange={(e) =>
+                      setEditingCorrected(e.target.value as FilamentId)
+                    }
+                  >
+                    {FILAMENT_IDS.map((id) => (
+                      <option key={id} value={id}>
+                        {correctedFilaments[id].name}
+                      </option>
                     ))}
-                  </div>
-                  <div className="mt-2">
-                    <Label htmlFor={`tx-${id}`}>Transmission</Label>
-                    <DeferredNumberInput
-                      id={`tx-${id}`}
-                      min={0.01}
-                      max={0.99}
-                      step={0.01}
-                      decimals={2}
-                      value={f.transmission}
-                      onCommit={(v) =>
-                        updateFilament(id, { transmission: v })
-                      }
-                    />
-                    <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                      0.01 = nearly opaque · 0.99 = nearly clear
-                    </p>
-                  </div>
+                  </select>
+                  <span
+                    className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
+                    style={{
+                      background: filamentDisplayColor(
+                        correctedFilaments[editingCorrected],
+                      ),
+                    }}
+                  />
                 </div>
-              )
-            })()}
-          </section>
+              </div>
+              {(() => {
+                const id = editingCorrected
+                const f = correctedFilaments[id]
+                const main = filaments[id]
+                return (
+                  <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
+                    <div className="mb-2 flex items-center gap-2 text-[10px] text-[var(--color-fog)]">
+                      <span
+                        className="h-3 w-3 rounded-sm border border-white/20"
+                        style={{ background: filamentDisplayColor(main) }}
+                        title="Main setting"
+                      />
+                      Main
+                      <span className="mx-1 opacity-40">→</span>
+                      <span
+                        className="h-3 w-3 rounded-sm border border-white/20"
+                        style={{ background: filamentDisplayColor(f) }}
+                        title="Corrected"
+                      />
+                      Corrected
+                    </div>
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['r', 'g', 'b'] as const).map((ch) => (
+                        <div key={ch}>
+                          <Label>{ch.toUpperCase()}</Label>
+                          <LiveNumberInput
+                            min={0}
+                            max={255}
+                            step={1}
+                            decimals={0}
+                            value={f.rgb[ch]}
+                            onValueChange={(v) =>
+                              updateCorrectedFilament(id, {
+                                rgb: { ...f.rgb, [ch]: v },
+                              })
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-2">
+                      <Label htmlFor={`ctx-${id}`}>Transmission</Label>
+                      <LiveNumberInput
+                        id={`ctx-${id}`}
+                        min={0.01}
+                        max={0.99}
+                        step={0.01}
+                        decimals={2}
+                        value={f.transmission}
+                        onValueChange={(v) =>
+                          updateCorrectedFilament(id, { transmission: v })
+                        }
+                      />
+                      <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                        0.01 = nearly opaque · 0.99 = nearly clear
+                      </p>
+                    </div>
+                  </div>
+                )
+              })()}
+            </section>
+          ) : (
+            <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+              <Label className="mb-2 block">Tune filaments</Label>
+              <p className="mb-2 text-xs text-[var(--color-fog)]">
+                Pick a color to edit. Saved for next visit.
+              </p>
+              <div className="mb-2">
+                <Label htmlFor="filament-pick">Filament</Label>
+                <div className="relative mt-1">
+                  <select
+                    id="filament-pick"
+                    className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                    value={editingFilament}
+                    onChange={(e) =>
+                      setEditingFilament(e.target.value as FilamentId)
+                    }
+                  >
+                    {FILAMENT_IDS.map((id) => (
+                      <option key={id} value={id}>
+                        {filaments[id].name}
+                      </option>
+                    ))}
+                  </select>
+                  <span
+                    className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
+                    style={{
+                      background: filamentDisplayColor(
+                        filaments[editingFilament],
+                      ),
+                    }}
+                  />
+                </div>
+              </div>
+              {(() => {
+                const id = editingFilament
+                const f = filaments[id]
+                return (
+                  <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
+                    <div className="grid grid-cols-3 gap-2">
+                      {(['r', 'g', 'b'] as const).map((ch) => (
+                        <div key={ch}>
+                          <Label>{ch.toUpperCase()}</Label>
+                          <DeferredNumberInput
+                            min={0}
+                            max={255}
+                            step={1}
+                            decimals={0}
+                            value={f.rgb[ch]}
+                            onCommit={(v) =>
+                              updateFilament(id, {
+                                rgb: { ...f.rgb, [ch]: v },
+                              })
+                            }
+                          />
+                        </div>
+                      ))}
+                    </div>
+                    <div className="mt-2">
+                      <Label htmlFor={`tx-${id}`}>Transmission</Label>
+                      <DeferredNumberInput
+                        id={`tx-${id}`}
+                        min={0.01}
+                        max={0.99}
+                        step={0.01}
+                        decimals={2}
+                        value={f.transmission}
+                        onCommit={(v) =>
+                          updateFilament(id, { transmission: v })
+                        }
+                      />
+                      <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                        0.01 = nearly opaque · 0.99 = nearly clear
+                      </p>
+                    </div>
+                  </div>
+                )
+              })()}
+            </section>
+          )}
 
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
             <Label className="mb-2 block">Download for your slicer</Label>
@@ -847,7 +1155,12 @@ export default function App() {
             <Button
               className="w-full"
               size="lg"
-              disabled={!meshes.length || exporting || status === 'solving'}
+              disabled={
+                !meshes.length ||
+                exporting ||
+                status === 'solving' ||
+                calibrationMode
+              }
               onClick={() => void onExport()}
             >
               {exporting ? (
@@ -860,7 +1173,7 @@ export default function App() {
                 </>
               )}
             </Button>
-            {meshes.length > 0 && (
+            {meshes.length > 0 && !calibrationMode && (
               <ul className="mt-2 space-y-1 text-xs text-[var(--color-fog)]">
                 {meshes.map((m) => (
                   <li key={m.name} className="flex items-center gap-2">
