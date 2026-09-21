@@ -107,12 +107,13 @@ export default function App() {
     return sum / cells.length
   }, [cells])
 
-  /** Unique mix filaments used (white backing layers do not count). */
-  const mixColorCount = useMemo(() => {
+  /** Unique colors visible in the Expected output (from mix prediction). */
+  const outputColorCount = useMemo(() => {
     if (!cells?.length) return null
-    const used = new Set<FilamentId>()
+    const used = new Set<string>()
     for (const cell of cells) {
-      for (const id of cell.stack) used.add(id)
+      const { r, g, b } = cell.predicted
+      used.add(`${r},${g},${b}`)
     }
     return used.size
   }, [cells])
@@ -409,9 +410,10 @@ export default function App() {
               {totalLayers} layers · {layerHeightMm.toFixed(3)} mm each ·{' '}
               {totalThicknessMm.toFixed(2)} mm thick
             </span>
-            {mixColorCount != null && status === 'ready' && (
+            {outputColorCount != null && status === 'ready' && (
               <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
-                {mixColorCount} mix color{mixColorCount === 1 ? '' : 's'}
+                {outputColorCount} unique output color
+                {outputColorCount === 1 ? '' : 's'}
               </span>
             )}
             {avgError != null && status === 'ready' && (
