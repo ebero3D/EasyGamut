@@ -14,11 +14,21 @@ export interface ImageGrid {
 export interface ScaleSettings {
   /** Physical width in mm (height derived from aspect) */
   widthMm: number
-  /** Square color pixel size in mm */
+  /** Square color pixel size in mm (adjustable mode only) */
   pixelSizeMm: number
 }
 
-const MAX_CELLS = 96
+/**
+ * When false (default), each source image pixel becomes one color cell and
+ * physical cell size is printWidthMm / imageWidthPx. Tiny regions are left
+ * as-is for the slicer to ignore.
+ *
+ * Set true to restore the older adjustable pixel-size mm control + downsample.
+ */
+export const USE_ADJUSTABLE_PIXEL_SIZE = false
+
+/** Only used when USE_ADJUSTABLE_PIXEL_SIZE is true. */
+const MAX_CELLS_ADJUSTABLE = 96
 
 export async function loadImageFile(file: File): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file)
@@ -66,8 +76,43 @@ export function widthFromHeight(
   return Math.round(heightMm * aspect * 100) / 100
 }
 
+function readPixels(
+  img: HTMLImageElement,
+  gridW: number,
+  gridH: number,
+  smooth: boolean,
+): Rgb[] {
+  const canvas = document.createElement('canvas')
+  canvas.width = gridW
+  canvas.height = gridH
+  const ctx = canvas.getContext('2d', { willReadFrequently: true })
+  if (!ctx) throw new Error('Could not create canvas for image resampling.')
+
+  ctx.imageSmoothingEnabled = smooth
+  if (smooth) ctx.imageSmoothingQuality = 'high'
+  ctx.drawImage(img, 0, 0, gridW, gridH)
+  const data = ctx.getImageData(0, 0, gridW, gridH).data
+
+  const pixels: Rgb[] = new Array(gridW * gridH)
+  for (let i = 0; i < gridW * gridH; i++) {
+    const o = i * 4
+    const a = data[o + 3] / 255
+    pixels[i] = {
+      r: Math.round(data[o] * a + 255 * (1 - a)),
+      g: Math.round(data[o + 1] * a + 255 * (1 - a)),
+      b: Math.round(data[o + 2] * a + 255 * (1 - a)),
+    }
+  }
+  return pixels
+}
+
 /**
- * Resample image into a square pixel grid, preserving aspect ratio.
+ * Build a color grid from the source image.
+ *
+ * Native mode (default): 1 source pixel → 1 cell. Cell size in mm is
+ * derived from the print width so the physical sheet matches widthMm.
+ *
+ * Adjustable mode: resample to widthMm / pixelSizeMm cells (legacy).
  */
 export function resampleToGrid(
   img: HTMLImageElement,
@@ -77,42 +122,36 @@ export function resampleToGrid(
   const sourceWidthPx = img.naturalWidth
   const sourceHeightPx = img.naturalHeight
   const heightMm = heightFromWidth(widthMm, sourceWidthPx, sourceHeightPx)
-  const cellMm = Math.max(0.2, pixelSizeMm)
 
+  if (!USE_ADJUSTABLE_PIXEL_SIZE) {
+    const gridW = Math.max(1, sourceWidthPx)
+    const gridH = Math.max(1, sourceHeightPx)
+    const pixels = readPixels(img, gridW, gridH, false)
+    return {
+      width: gridW,
+      height: gridH,
+      pixels,
+      sourceWidthPx,
+      sourceHeightPx,
+      widthMm,
+      heightMm,
+      cellMm: widthMm / gridW,
+    }
+  }
+
+  // --- Adjustable pixel-size path (revert: set USE_ADJUSTABLE_PIXEL_SIZE true) ---
+  const cellMm = Math.max(0.2, pixelSizeMm)
   let gridW = Math.max(1, Math.round(widthMm / cellMm))
   let gridH = Math.max(1, Math.round(heightMm / cellMm))
 
-  // Cap resolution for browser performance
   const long = Math.max(gridW, gridH)
-  if (long > MAX_CELLS) {
-    const scale = MAX_CELLS / long
+  if (long > MAX_CELLS_ADJUSTABLE) {
+    const scale = MAX_CELLS_ADJUSTABLE / long
     gridW = Math.max(1, Math.round(gridW * scale))
     gridH = Math.max(1, Math.round(gridH * scale))
   }
 
-  const canvas = document.createElement('canvas')
-  canvas.width = gridW
-  canvas.height = gridH
-  const ctx = canvas.getContext('2d', { willReadFrequently: true })
-  if (!ctx) throw new Error('Could not create canvas for image resampling.')
-
-  ctx.imageSmoothingEnabled = true
-  ctx.imageSmoothingQuality = 'high'
-  ctx.drawImage(img, 0, 0, gridW, gridH)
-  const data = ctx.getImageData(0, 0, gridW, gridH).data
-
-  const pixels: Rgb[] = new Array(gridW * gridH)
-  for (let i = 0; i < gridW * gridH; i++) {
-    const o = i * 4
-    const a = data[o + 3] / 255
-    // Composite transparent pixels on white
-    pixels[i] = {
-      r: Math.round(data[o] * a + 255 * (1 - a)),
-      g: Math.round(data[o + 1] * a + 255 * (1 - a)),
-      b: Math.round(data[o + 2] * a + 255 * (1 - a)),
-    }
-  }
-
+  const pixels = readPixels(img, gridW, gridH, true)
   return {
     width: gridW,
     height: gridH,

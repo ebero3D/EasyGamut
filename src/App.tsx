@@ -25,6 +25,7 @@ import {
   heightFromWidth,
   loadImageFile,
   resampleToGrid,
+  USE_ADJUSTABLE_PIXEL_SIZE,
   widthFromHeight,
   type ImageGrid,
 } from '@/lib/image/loadImage'
@@ -874,21 +875,36 @@ export default function App() {
           >
             <Label className="mb-2 block">Print settings</Label>
             <div className="space-y-2">
-              <div>
-                <Label htmlFor="pixel">Pixel size mm</Label>
-                <DeferredNumberInput
-                  id="pixel"
-                  min={0.2}
-                  max={5}
-                  step={0.1}
-                  decimals={2}
-                  value={pixelSizeMm}
-                  onCommit={setPixelSizeMm}
-                />
-                <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                  Each color cell is {pixelSizeMm}×{pixelSizeMm} mm.
-                </p>
-              </div>
+              {USE_ADJUSTABLE_PIXEL_SIZE ? (
+                <div>
+                  <Label htmlFor="pixel">Pixel size mm</Label>
+                  <DeferredNumberInput
+                    id="pixel"
+                    min={0.2}
+                    max={5}
+                    step={0.1}
+                    decimals={2}
+                    value={pixelSizeMm}
+                    onCommit={setPixelSizeMm}
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Each color cell is {pixelSizeMm}×{pixelSizeMm} mm.
+                  </p>
+                </div>
+              ) : (
+                <div>
+                  <Label>Color cells</Label>
+                  <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
+                    One cell per image pixel
+                    {grid
+                      ? ` (${grid.width}×${grid.height}, ${(grid.cellMm).toFixed(3)} mm each).`
+                      : sourceImg
+                        ? ` (${sourceImg.naturalWidth}×${sourceImg.naturalHeight} after Calculate).`
+                        : '.'}{' '}
+                    Tiny regions are left as-is — the slicer can ignore them.
+                  </p>
+                </div>
+              )}
               <div>
                 <Label htmlFor="layerH">Layer height mm</Label>
                 <DeferredNumberInput
