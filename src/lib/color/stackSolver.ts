@@ -18,6 +18,7 @@ export interface SolveOptions {
 export interface CellSolveResult {
   stack: FilamentId[]
   predicted: Rgb
+  target: Rgb
   error: number
 }
 
@@ -84,7 +85,7 @@ function tryMotifRepeat(
     opts.filaments,
     opts.whiteBackingLayers,
   )
-  return { stack, predicted, error: deltaE(predicted, target) }
+  return { stack, predicted, target, error: deltaE(predicted, target) }
 }
 
 /**
@@ -131,6 +132,7 @@ export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   const unconstrained: CellSolveResult = {
     stack: best.stack,
     predicted,
+    target,
     error: deltaE(predicted, target),
   }
 

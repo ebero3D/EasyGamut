@@ -59,9 +59,8 @@ export function optimizeLayerSwaps(
       if (stack[0] !== first) continue
       if (stack.length !== layers) continue
       const predicted = predictStackColor(stack, filaments, whiteBackingLayers)
-      const targetProxy = cell.predicted
-      const absolute = deltaE(predicted, targetProxy)
-      if (absolute > maxDeltaEIncrease && absolute > cell.error + maxDeltaEIncrease) {
+      const absolute = deltaE(predicted, cell.target)
+      if (absolute > cell.error + maxDeltaEIncrease) {
         continue
       }
 
@@ -73,11 +72,15 @@ export function optimizeLayerSwaps(
       const penalty = absolute * 10 + swaps
       if (penalty < bestPenalty) {
         bestPenalty = penalty
-        best = { stack, predicted, error: absolute }
+        best = {
+          stack,
+          predicted,
+          target: cell.target,
+          error: absolute,
+        }
       }
     }
 
-    // Recompute error vs a better target estimate: keep original error field meaningful
     const predicted = predictStackColor(
       best.stack,
       filaments,
@@ -86,7 +89,8 @@ export function optimizeLayerSwaps(
     return {
       stack: best.stack,
       predicted,
-      error: best.error,
+      target: cell.target,
+      error: deltaE(predicted, cell.target),
     }
   })
 }
