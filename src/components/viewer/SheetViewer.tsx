@@ -23,27 +23,27 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
     const scene = new THREE.Scene()
     scene.background = new THREE.Color('#0c1218')
 
-    const camera = new THREE.PerspectiveCamera(35, width / height, 0.1, 2000)
+    const camera = new THREE.PerspectiveCamera(40, width / height, 0.1, 5000)
     const renderer = new THREE.WebGLRenderer({ antialias: true })
     renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2))
     renderer.setSize(width, height)
     mount.appendChild(renderer.domElement)
 
-    const ambient = new THREE.AmbientLight(0xffffff, 0.7)
+    const ambient = new THREE.AmbientLight(0xffffff, 0.85)
     scene.add(ambient)
-    const key = new THREE.DirectionalLight(0xffffff, 0.9)
-    key.position.set(40, 60, 80)
+    const key = new THREE.DirectionalLight(0xffffff, 0.75)
+    key.position.set(30, -40, 90)
     scene.add(key)
-    const fill = new THREE.DirectionalLight(0x88aacc, 0.35)
-    fill.position.set(-50, -20, 30)
-    scene.add(fill)
+    const rim = new THREE.DirectionalLight(0x9ad5ff, 0.25)
+    rim.position.set(-40, 30, 40)
+    scene.add(rim)
 
     const group = new THREE.Group()
     scene.add(group)
 
     let maxX = 1
     let maxY = 1
-    let maxZ = 1
+    let maxZ = 0.1
 
     for (const mesh of meshes) {
       const geo = new THREE.BufferGeometry()
@@ -60,26 +60,56 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
       const color = new THREE.Color(filamentDisplayColor(filaments[mesh.filament]))
       const mat = new THREE.MeshStandardMaterial({
         color,
-        roughness: 0.55,
-        metalness: 0.05,
-        transparent: mesh.filament !== 'black',
-        opacity: mesh.filament === 'white' ? 0.92 : 0.88,
+        roughness: 0.72,
+        metalness: 0.02,
+        flatShading: true,
+        side: THREE.DoubleSide,
       })
       group.add(new THREE.Mesh(geo, mat))
     }
 
+    // Center sheet at origin; Z up toward camera slightly
     group.position.set(-maxX / 2, -maxY / 2, -maxZ / 2)
 
     const span = Math.max(maxX, maxY, 1)
-    camera.position.set(span * 0.15, -span * 0.9, span * 0.85)
+    // Look mostly from above so the multicolor face is readable
+    camera.position.set(span * 0.05, -span * 0.55, span * 0.95)
+    camera.up.set(0, 0, 1)
     camera.lookAt(0, 0, 0)
 
     let frame = 0
     let t0 = performance.now()
+    let dragging = false
+    let lastX = 0
+    let rotZ = 0.15
+
+    const onDown = (e: PointerEvent) => {
+      dragging = true
+      lastX = e.clientX
+      renderer.domElement.setPointerCapture(e.pointerId)
+    }
+    const onMove = (e: PointerEvent) => {
+      if (!dragging) return
+      rotZ += (e.clientX - lastX) * 0.005
+      lastX = e.clientX
+    }
+    const onUp = (e: PointerEvent) => {
+      dragging = false
+      try {
+        renderer.domElement.releasePointerCapture(e.pointerId)
+      } catch {
+        /* ignore */
+      }
+    }
+    renderer.domElement.addEventListener('pointerdown', onDown)
+    renderer.domElement.addEventListener('pointermove', onMove)
+    renderer.domElement.addEventListener('pointerup', onUp)
+
     const animate = (now: number) => {
       const t = (now - t0) / 1000
-      group.rotation.z = Math.sin(t * 0.35) * 0.12
-      group.rotation.x = 0.55 + Math.sin(t * 0.22) * 0.05
+      const idle = dragging ? 0 : Math.sin(t * 0.4) * 0.08
+      group.rotation.z = rotZ + idle
+      group.rotation.x = 0.18
       renderer.render(scene, camera)
       frame = requestAnimationFrame(animate)
     }
@@ -88,7 +118,7 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
     const onResize = () => {
       const w = mount.clientWidth
       const h = mount.clientHeight
-      camera.aspect = w / h
+      camera.aspect = w / Math.max(1, h)
       camera.updateProjectionMatrix()
       renderer.setSize(w, h)
     }
@@ -98,8 +128,13 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
     return () => {
       cancelAnimationFrame(frame)
       ro.disconnect()
+      renderer.domElement.removeEventListener('pointerdown', onDown)
+      renderer.domElement.removeEventListener('pointermove', onMove)
+      renderer.domElement.removeEventListener('pointerup', onUp)
       renderer.dispose()
-      mount.removeChild(renderer.domElement)
+      if (renderer.domElement.parentElement === mount) {
+        mount.removeChild(renderer.domElement)
+      }
       group.traverse((obj) => {
         if (obj instanceof THREE.Mesh) {
           obj.geometry.dispose()
@@ -109,6 +144,16 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
       })
     }
   }, [meshes, filaments])
+
+  if (meshes.length === 0) {
+    return (
+      <div
+        className={`flex items-center justify-center text-sm text-[var(--color-fog)] ${className ?? ''}`}
+      >
+        Building sheet preview…
+      </div>
+    )
+  }
 
   return <div ref={mountRef} className={className} />
 }
