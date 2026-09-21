@@ -61,17 +61,21 @@ function roundChannel(n: number): number {
   return Math.round(clamp01(n, 0, 255))
 }
 
+/** Soft-saturate ink density so extra layers deepen without instantly crushing. */
+function softDensity(d: number, scale = 1.15): number {
+  if (d <= 0) return 0
+  return 1 - Math.exp(-d * scale)
+}
+
 /**
- * Subtractive CMYKW mix for the visualizer.
+ * Subtractive CMYKW mix for the visualizer / solver.
  *
- * Each filament is a pigment. The mix is the transmission-weighted geometric
- * mean of those pigments, which is how overlapping filters combine:
- * cyan + yellow → green, cyan + magenta → blue, magenta + yellow → red.
- * Black darkens every channel. White lightens the mix toward white.
- * Layer order does not matter. Repeating one pigment does not crush it to black.
+ * Cyan absorbs red, magenta absorbs green, yellow absorbs blue (classic CMYK).
+ * Black absorbs all channels. White washes (dilutes) ink density.
+ * Layer order does not matter — only counts.
  *
- * The separate white backing sheets are not part of `stack`. They are not
- * blended in here — this is the color of the mix itself.
+ * Mono-pigment stacks (no white) return that filament’s calibrated RGB so
+ * Expected swatches match the tuned colors exactly.
  */
 export function predictStackColor(
   stack: FilamentId[],
@@ -79,66 +83,109 @@ export function predictStackColor(
   whiteBackingLayersOrOpts: number | PredictOptions = {},
 ): Rgb {
   void whiteBackingLayersOrOpts
-  const MIN = 1
-  let pigmentW = 0
-  const log: [number, number, number] = [0, 0, 0]
-  let whiteW = 0
-  const pigments = new Set<FilamentId>()
+
+  let cDens = 0
+  let mDens = 0
+  let yDens = 0
+  let kDens = 0
+  let wDens = 0
+  const pigmentIds = new Set<FilamentId>()
 
   for (const id of stack) {
     const filament = filaments[id]
     if (!filament) continue
     const transmission = clamp01(filament.transmission, 0.02, 0.98)
-    const weight = Math.max(0.04, 1 - transmission)
+    const dens = Math.max(0.05, 1 - transmission)
     if (id === 'white') {
-      whiteW += weight
+      wDens += dens
       continue
     }
-    pigments.add(id)
-    pigmentW += weight
-    const rgb = [filament.rgb.r, filament.rgb.g, filament.rgb.b]
-    for (let c = 0; c < 3; c++) {
-      log[c] += weight * Math.log(Math.max(MIN, rgb[c]))
-    }
+    pigmentIds.add(id)
+    if (id === 'cyan') cDens += dens
+    else if (id === 'magenta') mDens += dens
+    else if (id === 'yellow') yDens += dens
+    else if (id === 'black') kDens += dens
   }
 
   const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 250 }
-  let rgb: [number, number, number]
 
-  if (pigmentW <= 0) {
-    // White-only stacks: transmission controls opacity over the dark void
-    // used by Expected / calibration preview (no backlight). Opaque white
-    // stays bright; clearer white lets the dark background show through.
-    if (whiteW <= 0) {
-      rgb = [0, 0, 0]
-    } else {
-      const opacity = Math.min(1, whiteW / (whiteW + 0.28))
-      rgb = [
-        whiteRgb.r * opacity,
-        whiteRgb.g * opacity,
-        whiteRgb.b * opacity,
-      ]
+  // White-only (or empty) stacks
+  if (pigmentIds.size === 0) {
+    if (wDens <= 0) return { r: 0, g: 0, b: 0 }
+    const opacity = Math.min(1, softDensity(wDens) / (softDensity(wDens) + 0.22))
+    return {
+      r: roundChannel(whiteRgb.r * opacity),
+      g: roundChannel(whiteRgb.g * opacity),
+      b: roundChannel(whiteRgb.b * opacity),
     }
-  } else if (pigments.size === 1 && whiteW === 0) {
-    const only = filaments[[...pigments][0]].rgb
-    rgb = [only.r, only.g, only.b]
-  } else {
-    rgb = [
-      Math.exp(log[0] / pigmentW),
-      Math.exp(log[1] / pigmentW),
-      Math.exp(log[2] / pigmentW),
-    ]
   }
 
-  if (whiteW > 0 && pigmentW > 0) {
-    // Stronger whitening response so transmission tweaks are visible.
-    const t = Math.min(0.92, (whiteW * 1.35) / (whiteW * 1.35 + pigmentW))
-    rgb = [
-      rgb[0] * (1 - t) + whiteRgb.r * t,
-      rgb[1] * (1 - t) + whiteRgb.g * t,
-      rgb[2] * (1 - t) + whiteRgb.b * t,
-    ]
+  // Exact filament color for a single pigment with no white wash
+  if (pigmentIds.size === 1 && wDens <= 0) {
+    const only = filaments[[...pigmentIds][0]].rgb
+    return { r: only.r, g: only.g, b: only.b }
   }
 
-  return { r: roundChannel(rgb[0]), g: roundChannel(rgb[1]), b: roundChannel(rgb[2]) }
+  let C = softDensity(cDens)
+  let M = softDensity(mDens)
+  let Y = softDensity(yDens)
+  let K = softDensity(kDens * 1.2)
+
+  if (wDens > 0) {
+    const wash = Math.min(0.88, softDensity(wDens) * 0.92)
+    C *= 1 - wash
+    M *= 1 - wash
+    Y *= 1 - wash
+    K *= 1 - wash * 0.55
+  }
+
+  // Single pigment + white: lerp filament → white by wash amount
+  if (pigmentIds.size === 1 && wDens > 0) {
+    const only = filaments[[...pigmentIds][0]].rgb
+    const wash = Math.min(0.92, softDensity(wDens) * 0.95)
+    return {
+      r: roundChannel(only.r * (1 - wash) + whiteRgb.r * wash),
+      g: roundChannel(only.g * (1 - wash) + whiteRgb.g * wash),
+      b: roundChannel(only.b * (1 - wash) + whiteRgb.b * wash),
+    }
+  }
+
+  // CMYK → RGB
+  let r = (1 - C) * (1 - K)
+  let g = (1 - M) * (1 - K)
+  let b = (1 - Y) * (1 - K)
+
+  // Light brand tint: pull channels toward the weighted filament RGBs without
+  // destroying subtractive primaries (keeps reds/greens/blues vivid).
+  let tw = 0
+  let tr = 0
+  let tg = 0
+  let tb = 0
+  for (const id of pigmentIds) {
+    if (id === 'black') continue
+    const f = filaments[id]
+    const wt = Math.max(0.04, 1 - clamp01(f.transmission, 0.02, 0.98))
+    tw += wt
+    tr += wt * (f.rgb.r / 255)
+    tg += wt * (f.rgb.g / 255)
+    tb += wt * (f.rgb.b / 255)
+  }
+  if (tw > 0) {
+    const tint = 0.22
+    const fr = tr / tw
+    const fg = tg / tw
+    const fb = tb / tw
+    r = r * (1 - tint) + r * fr * tint + (1 - r) * fr * tint * 0.15
+    g = g * (1 - tint) + g * fg * tint + (1 - g) * fg * tint * 0.15
+    b = b * (1 - tint) + b * fb * tint + (1 - b) * fb * tint * 0.15
+    r = clamp01(r, 0, 1)
+    g = clamp01(g, 0, 1)
+    b = clamp01(b, 0, 1)
+  }
+
+  return {
+    r: roundChannel(r * 255),
+    g: roundChannel(g * 255),
+    b: roundChannel(b * 255),
+  }
 }

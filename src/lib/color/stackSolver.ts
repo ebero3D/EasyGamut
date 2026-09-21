@@ -2,7 +2,7 @@ import type { FilamentId, FilamentProfile, Rgb } from './filaments'
 import { MIX_FILAMENT_IDS } from './filaments'
 import {
   type FirstLayerSettings,
-  pickFirstLayerFilament,
+  closestFilament,
 } from './firstLayer'
 import { deltaE, predictStackColor, rgbToLab } from './forwardModel'
 
@@ -31,7 +31,6 @@ interface PaletteEntry {
   counts: Counts
   predicted: Rgb
   lab: [number, number, number]
-  unique: number
 }
 
 function emptyCounts(): Counts {
@@ -57,14 +56,6 @@ function enumerateCounts(layers: number): Counts[] {
   return out
 }
 
-function uniqueFromCounts(counts: Counts): number {
-  let n = 0
-  for (const id of MIX_FILAMENT_IDS) {
-    if (counts[id] > 0) n++
-  }
-  return n
-}
-
 function buildPalette(
   layers: number,
   filaments: Record<FilamentId, FilamentProfile>,
@@ -81,7 +72,6 @@ function buildPalette(
       counts,
       predicted,
       lab: rgbToLab(predicted),
-      unique: uniqueFromCounts(counts),
     }
   }
   return palette
@@ -90,7 +80,6 @@ function buildPalette(
 /**
  * Build a printable stack from filament counts.
  * When `first` is set, slot 0 is locked to that filament (count must include ≥1).
- * Remaining layers are grouped by filament for fewer toolchanges.
  */
 function stackFromCounts(
   counts: Counts,
@@ -122,53 +111,64 @@ function labDist(
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 }
 
-function scoreEntry(
-  entry: PaletteEntry,
-  targetLab: [number, number, number],
-): number {
-  const de = labDist(entry.lab, targetLab)
-  // Mild preference for fewer pigments (printability), not enough to drop a
-  // needed channel for a large ΔE bonus.
-  const complexity = Math.max(0, entry.unique - 3) * 0.2
-  return de + complexity
-}
-
-function quantizeKey(rgb: Rgb): number {
-  return ((rgb.r >> 3) << 10) | ((rgb.g >> 3) << 5) | (rgb.b >> 3)
-}
-
 function findBestEntry(
   target: Rgb,
-  first: FilamentId,
   palette: PaletteEntry[],
 ): PaletteEntry {
   const targetLab = rgbToLab(target)
-  let best: PaletteEntry | null = null
+  let best: PaletteEntry = palette[0]
   let bestScore = Infinity
   for (const entry of palette) {
-    if (entry.counts[first] < 1) continue
-    const s = scoreEntry(entry, targetLab)
+    const s = labDist(entry.lab, targetLab)
     if (s < bestScore) {
       bestScore = s
       best = entry
     }
   }
-  if (!best) {
-    best = palette.find((e) => e.counts[first] >= 1) ?? palette[0]
-  }
   return best
 }
 
 /**
+ * Choose first-layer filament from those actually used in the winning mix,
+ * so we never force an extra wrong pigment just to satisfy bed policy.
+ */
+function firstFromCounts(
+  target: Rgb,
+  counts: Counts,
+  filaments: Record<FilamentId, FilamentProfile>,
+  settings: FirstLayerSettings,
+): FilamentId {
+  const used = MIX_FILAMENT_IDS.filter((id) => counts[id] > 0)
+  if (used.length === 0) return 'white'
+  const allowed = used.filter((id) => filaments[id].allowOnFirstLayer)
+  const pool = allowed.length > 0 ? allowed : used
+  if (settings.policy === 'fixed') {
+    for (const id of settings.priorityOrder) {
+      if (pool.includes(id)) return id
+    }
+  }
+  return closestFilament(target, filaments, pool)
+}
+
+function colorKey(rgb: Rgb): number {
+  // Full 8-bit key — no posterization from coarse quantization.
+  return (rgb.r << 16) | (rgb.g << 8) | rgb.b
+}
+
+/**
  * Solve best translucent stack for one target color.
- * Slot 0 is locked by first-layer policy.
- * Mix layers may use any CMYBW filament counts summing to mixLayers.
+ * Color match is unconstrained; first-layer policy only arranges the stack.
  */
 export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   const layers = opts.mixLayers
   const palette = buildPalette(layers, opts.filaments)
-  const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
-  const entry = findBestEntry(target, first, palette)
+  const entry = findBestEntry(target, palette)
+  const first = firstFromCounts(
+    target,
+    entry.counts,
+    opts.filaments,
+    opts.firstLayer,
+  )
   const stack = stackFromCounts(entry.counts, first)
   return {
     stack,
@@ -187,13 +187,12 @@ export function solveGrid(
   const palette = buildPalette(layers, opts.filaments)
   const out: CellSolveResult[] = new Array(pixels.length)
   const total = pixels.length
-  const cache = new Map<string, CellSolveResult>()
+  const cache = new Map<number, CellSolveResult>()
 
   for (let i = 0; i < total; i++) {
     const target = pixels[i]
-    const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
-    const cacheKey = `${quantizeKey(target)}|${first}`
-    const hit = cache.get(cacheKey)
+    const key = colorKey(target)
+    const hit = cache.get(key)
     if (hit) {
       out[i] = {
         stack: hit.stack,
@@ -202,7 +201,13 @@ export function solveGrid(
         error: hit.error,
       }
     } else {
-      const entry = findBestEntry(target, first, palette)
+      const entry = findBestEntry(target, palette)
+      const first = firstFromCounts(
+        target,
+        entry.counts,
+        opts.filaments,
+        opts.firstLayer,
+      )
       const stack = stackFromCounts(entry.counts, first)
       const error = deltaE(entry.predicted, target)
       const result: CellSolveResult = {
@@ -211,7 +216,7 @@ export function solveGrid(
         target,
         error,
       }
-      cache.set(cacheKey, result)
+      cache.set(key, result)
       out[i] = result
     }
     if (onProgress && (i % 256 === 0 || i === total - 1)) {
