@@ -1,0 +1,38 @@
+ChromaSheet — offline install
+=============================
+
+This folder is a portable copy of ChromaSheet. No installer wizard is required.
+
+Windows
+-------
+1. Unzip this folder anywhere (Desktop is fine).
+2. Double-click  Start-Windows.bat
+3. Your browser opens http://127.0.0.1:4521/
+4. Leave the black window open while you use the app.
+5. When finished, close that window (or press Ctrl+C).
+
+If Windows SmartScreen warns you, choose "More info" → "Run anyway"
+(the script only starts a local preview on your machine).
+
+Mac
+---
+1. Unzip this folder anywhere.
+2. First time only: right-click Start-Mac.command → Open → Open
+   (or: System Settings → Privacy & Security → Allow).
+3. Double-click Start-Mac.command
+4. Your browser opens http://127.0.0.1:4521/
+5. Leave the Terminal window open while you use the app.
+6. When finished, press Ctrl+C in Terminal (or close the window).
+
+What you need
+-------------
+• Windows: PowerShell (already included with Windows 10/11)
+• Mac: Python 3 (included with modern macOS; if missing, install from python.org)
+
+Using the app
+-------------
+1. Upload a photo (or use the calibration wheel).
+2. Adjust print size / settings, press Calculate.
+3. Download the 3MF and open it in Bambu Studio, Orca, or PrusaSlicer.
+
+Images stay on your computer — nothing is uploaded to a server.

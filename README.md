@@ -8,25 +8,28 @@ Images are processed **on your computer** in the browser — they are not upload
 
 ## For most people (easiest)
 
-### Option A — Open a website link
+### Option A — Offline zip (Windows or Mac)
+
+1. Download **ChromaSheet-Offline.zip** (or the Windows / Mac zip).
+2. Unzip it to your Desktop (or anywhere you like).
+3. Open **INSTALL.txt** in that folder if you want the long version.
+4. **Windows:** double-click `Start-Windows.bat`  
+   **Mac:** double-click `Start-Mac.command` (first time: right-click → Open).
+5. Your browser opens ChromaSheet at http://127.0.0.1:4521/
+6. Leave the starter window open while you use the app.
+
+No Node install is required. Windows uses built-in PowerShell; Mac uses Python 3.
+
+To rebuild the zips after code changes: `npm run package` → files appear in `release/`.
+
+### Option B — Open a website link
 
 1. Open the ChromaSheet link you were given in **Chrome**, **Edge**, or **Safari**.
 2. Click **Upload PNG, JPG, or WebP** and choose a photo.
-3. Optionally adjust size, nozzle size, thickness, or filament colors.
-4. Click **Download 3MF**.
-5. Open that file in **Bambu Studio**, **Orca Slicer**, or **PrusaSlicer**.
-6. Slice and print.
+3. Adjust size / settings, press **Calculate**, then **Download 3MF**.
+4. Open that file in **Bambu Studio**, **Orca Slicer**, or **PrusaSlicer**.
 
-Bookmark the page like any other website. No install required.
-
-### Option B — Offline folder
-
-1. Unzip the ChromaSheet folder to your Desktop (or anywhere you like).
-2. **Windows:** double-click `Start-Windows.bat`.
-3. **Mac:** double-click `Start-Mac.command` (the first time, macOS may ask you to allow it).
-4. Your browser opens the app — then follow the same steps as Option A.
-
-> Offline mode needs a one-time build (`dist/` folder). If the starter says the app is not built yet, ask the person who shared ChromaSheet to run the developer build step below.
+Bookmark the page like any other website.
 
 ### If colors did not assign automatically in your slicer
 
@@ -44,8 +47,10 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 - **2 white backing layers on top** — still in Layer slide / 3MF; **ignored in Expected output**
 - Thin **black border** with rounded corners
 - Default **layer height** 0.12 mm (total thickness = layers × height)
+- One color cell per image pixel (tiny regions left for the slicer)
 - Settings (filaments, transmission, print options) are **saved in this browser** for next time
 - Press **Calculate** after changing settings (does not auto-run on every edit)
+- **Calibration mode** to tune corrected filament colors against a test print
 
 ---
 
@@ -59,8 +64,9 @@ npm run dev
 Open [http://127.0.0.1:4521](http://127.0.0.1:4521).
 
 ```bash
-npm run build    # outputs dist/ for offline start scripts
-npm run preview  # serve the production build
+npm run build      # outputs dist/
+npm run preview    # serve the production build
+npm run package    # build + zip portable Windows/Mac packages into release/
 ```
 
 Stack: Vite, React, TypeScript, Tailwind. Color solving runs in a Web Worker. Preview is 2D (expected mix or per-layer slide).
