@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react'
 import { Calculator, Download, ImagePlus, Loader2, Target, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
@@ -74,6 +74,8 @@ export default function App() {
   const [editingFilament, setEditingFilament] = useState<FilamentId>('cyan')
   const [stale, setStale] = useState(false)
   const [calibrationMode, setCalibrationMode] = useState(false)
+  const [calEntering, setCalEntering] = useState(false)
+  const [calUpdating, setCalUpdating] = useState(false)
   const [correctedFilaments, setCorrectedFilaments] = useState(() =>
     cloneFilaments(boot.filaments),
   )
@@ -123,15 +125,40 @@ export default function App() {
     ? calPatternRepeats
     : patternRepeats
 
-  const predicted = useMemo(
-    () =>
-      activeCells
-        ? activeCells.map((cell) =>
-            predictStackColor(cell.stack, activeFilaments),
-          )
-        : null,
-    [activeCells, activeFilaments],
-  )
+  // In calibration, recompute the preview off the main input path so the
+  // updating bar can paint before the mix work runs.
+  const [calPredicted, setCalPredicted] = useState<
+    ReturnType<typeof predictStackColor>[] | null
+  >(null)
+  const calUpdateGen = useRef(0)
+
+  useEffect(() => {
+    if (!calibrationMode || !calCells?.length) {
+      setCalPredicted(null)
+      setCalUpdating(false)
+      return
+    }
+    const gen = ++calUpdateGen.current
+    setCalUpdating(true)
+    const timer = window.setTimeout(() => {
+      startTransition(() => {
+        if (gen !== calUpdateGen.current) return
+        const next = calCells.map((cell) =>
+          predictStackColor(cell.stack, correctedFilaments),
+        )
+        setCalPredicted(next)
+        setCalUpdating(false)
+      })
+    }, 16)
+    return () => window.clearTimeout(timer)
+  }, [calibrationMode, calCells, correctedFilaments])
+
+  const predicted = useMemo(() => {
+    if (calibrationMode) return calPredicted
+    return cells
+      ? cells.map((cell) => predictStackColor(cell.stack, filaments))
+      : null
+  }, [calibrationMode, calPredicted, cells, filaments])
 
   const avgError = useMemo(() => {
     if (!activeCells?.length || !predicted?.length) return null
@@ -297,6 +324,8 @@ export default function App() {
   const enterCalibrationMode = useCallback(async () => {
     try {
       setError(null)
+      setCalEntering(true)
+      setCalUpdating(false)
       setPreviewMode('expected')
       setCorrectedFilaments(cloneFilaments(filaments))
       setEditingCorrected(editingFilament)
@@ -307,6 +336,7 @@ export default function App() {
         const loaded = await loadCalibrationWheel()
         if (!loaded) {
           setStatus('error')
+          setCalEntering(false)
           return
         }
         img = loaded
@@ -317,12 +347,14 @@ export default function App() {
       const result = await runCalculate(img, w)
       if (!result) {
         setCalibrationMode(false)
+        setCalEntering(false)
         return
       }
       setCalCells(result.cells)
       setCalGrid(result.grid)
       setCalMixLayers(mixLayers)
       setCalPatternRepeats(patternRepeats)
+      setCalEntering(false)
       setSettingsNote(
         'Calibration mode: tweak corrected colors until the preview matches your print, then save.',
       )
@@ -332,6 +364,7 @@ export default function App() {
       )
       setStatus('error')
       setCalibrationMode(false)
+      setCalEntering(false)
     }
   }, [
     filaments,
@@ -347,6 +380,9 @@ export default function App() {
 
   const exitCalibrationMode = () => {
     setCalibrationMode(false)
+    setCalEntering(false)
+    setCalUpdating(false)
+    setCalPredicted(null)
     setCalCells(null)
     setCalGrid(null)
     setSettingsNote(null)
@@ -557,11 +593,23 @@ export default function App() {
   }
 
   const showPreview = calibrationMode
-    ? calGrid != null && calCells != null
+    ? calGrid != null && calCells != null && calPredicted != null
     : (status === 'solving' || status === 'ready') && grid != null
   const canCalculate =
     sourceImg != null && status !== 'solving' && !calibrationMode
-  const calBusy = calibrationMode && status === 'solving'
+  const calWorking =
+    calEntering || (calibrationMode && status === 'solving')
+  const showCalBar = calWorking || (calibrationMode && calUpdating)
+  const calBarLabel = calWorking
+    ? status === 'solving'
+      ? 'Building calibration preview…'
+      : 'Loading calibration image…'
+    : 'Updating corrected preview…'
+  const calBarPct = calWorking
+    ? status === 'solving'
+      ? progress
+      : 0.12
+    : null
 
   return (
     <div className="min-h-screen">
@@ -617,18 +665,36 @@ export default function App() {
           </div>
         </div>
 
-        {(status === 'solving') && (
+        {(showCalBar || (status === 'solving' && !calibrationMode && !calEntering)) && (
           <div className="relative border-t border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 px-5 py-2">
             <div className="mx-auto max-w-[1400px]">
               <div className="mb-1 flex justify-between text-xs text-[var(--color-mist)]">
-                <span>Mixing colors…</span>
-                <span>{Math.round(progress * 100)}%</span>
+                <span>
+                  {showCalBar
+                    ? calBarLabel
+                    : 'Mixing colors…'}
+                </span>
+                <span>
+                  {showCalBar
+                    ? calBarPct == null
+                      ? '…'
+                      : `${Math.round(calBarPct * 100)}%`
+                    : `${Math.round(progress * 100)}%`}
+                </span>
               </div>
               <div className="h-1.5 overflow-hidden rounded-full bg-[var(--color-slate-line)]">
-                <div
-                  className="h-full bg-[var(--color-signal)] transition-all"
-                  style={{ width: `${progress * 100}%` }}
-                />
+                {showCalBar && calBarPct == null ? (
+                  <div className="cal-indeterminate h-full w-1/3 rounded-full bg-[var(--color-signal)]" />
+                ) : (
+                  <div
+                    className="h-full bg-[var(--color-signal)] transition-all"
+                    style={{
+                      width: `${Math.round(
+                        (showCalBar ? (calBarPct ?? 0) : progress) * 100,
+                      )}%`,
+                    }}
+                  />
+                )}
               </div>
             </div>
           </div>
@@ -705,10 +771,10 @@ export default function App() {
                 variant="secondary"
                 size="sm"
                 className="mt-2 w-full"
-                disabled={status === 'solving' || status === 'loading'}
+                disabled={status === 'solving' || status === 'loading' || calEntering}
                 onClick={() => void enterCalibrationMode()}
               >
-                {calBusy ? (
+                {calEntering ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" /> Opening…
                   </>
@@ -725,6 +791,25 @@ export default function App() {
                 colors only change how the preview looks — match your print,
                 then save.
               </p>
+            )}
+            {calibrationMode && (
+              <div className="mt-2 rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)]/50 px-2 py-1.5 text-[10px] text-[var(--color-mist)]">
+                {calWorking ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3 w-3 animate-spin text-[var(--color-signal)]" />
+                    {calBarLabel}
+                  </span>
+                ) : calUpdating ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    <Loader2 className="h-3 w-3 animate-spin text-[var(--color-signal)]" />
+                    Updating corrected preview…
+                  </span>
+                ) : (
+                  <span className="text-[var(--color-signal)]">
+                    Preview up to date
+                  </span>
+                )}
+              </div>
             )}
           </section>
 
@@ -979,6 +1064,28 @@ export default function App() {
                 Edit live — the calibration preview updates instantly. Magenta
                 stays where magenta was; only the look changes.
               </p>
+              {(calUpdating || calWorking) && (
+                <div className="mb-2">
+                  <div className="mb-1 flex justify-between text-[10px] text-[var(--color-mist)]">
+                    <span>{calBarLabel}</span>
+                    <span>
+                      {calBarPct == null
+                        ? '…'
+                        : `${Math.round(calBarPct * 100)}%`}
+                    </span>
+                  </div>
+                  <div className="h-1 overflow-hidden rounded-full bg-[var(--color-slate-line)]">
+                    {calBarPct == null ? (
+                      <div className="cal-indeterminate h-full w-1/3 rounded-full bg-[var(--color-signal)]" />
+                    ) : (
+                      <div
+                        className="h-full bg-[var(--color-signal)] transition-all"
+                        style={{ width: `${Math.round(calBarPct * 100)}%` }}
+                      />
+                    )}
+                  </div>
+                </div>
+              )}
               <div className="mb-2">
                 <Label htmlFor="corrected-pick">Filament</Label>
                 <div className="relative mt-1">
