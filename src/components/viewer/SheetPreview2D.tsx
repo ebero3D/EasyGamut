@@ -51,6 +51,46 @@ function filamentAtLayer(
   return 'white'
 }
 
+/**
+ * Light 3×3 box blur so dithered neighboring mixes optically blend in the
+ * Expected preview (print stacks stay discrete).
+ */
+function opticalMixPreview(
+  colors: Rgb[],
+  width: number,
+  height: number,
+): Rgb[] {
+  if (colors.length !== width * height || width < 2 || height < 1) return colors
+  const out: Rgb[] = new Array(colors.length)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let r = 0
+      let g = 0
+      let b = 0
+      let w = 0
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const nx = x + dx
+          const ny = y + dy
+          if (nx < 0 || ny < 0 || nx >= width || ny >= height) continue
+          const c = colors[ny * width + nx]
+          const weight = dx === 0 && dy === 0 ? 4 : 1
+          r += c.r * weight
+          g += c.g * weight
+          b += c.b * weight
+          w += weight
+        }
+      }
+      out[y * width + x] = {
+        r: Math.round(r / w),
+        g: Math.round(g / w),
+        b: Math.round(b / w),
+      }
+    }
+  }
+  return out
+}
+
 export function SheetPreview2D({
   grid,
   cells,
@@ -113,7 +153,12 @@ export function SheetPreview2D({
 
     if (mode === 'expected') {
       if (!predicted || predicted.length !== expectedLen) return
-      ctx.putImageData(gridToImageData(grid, predicted), 0, 0)
+      const display = opticalMixPreview(
+        predicted,
+        grid.width,
+        grid.height,
+      )
+      ctx.putImageData(gridToImageData(grid, display), 0, 0)
       return
     }
 

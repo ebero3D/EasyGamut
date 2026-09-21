@@ -16,6 +16,16 @@ export interface SolveOptions {
   beamWidth?: number
   /** @deprecated Ignored — mixes are free across the full stack depth. */
   patternRepeats?: number
+  /**
+   * Grid width in pixels. When set (with height implied by pixels.length),
+   * enables Lab error-diffusion dithering so discrete count steps break into
+   * fine mixes instead of flat Voronoi blocks along gradients.
+   */
+  width?: number
+  /**
+   * Error-diffusion strength 0–1. Default 1 when `width` is set; 0 disables.
+   */
+  ditherStrength?: number
 }
 
 export interface CellSolveResult {
@@ -111,22 +121,41 @@ function labDist(
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 }
 
-function findBestEntry(
-  target: Rgb,
+function findBestTwo(
+  targetLab: [number, number, number],
   palette: PaletteEntry[],
-): PaletteEntry {
-  const targetLab = rgbToLab(target)
+): { best: PaletteEntry; second: PaletteEntry; dBest: number; dSecond: number } {
   let best: PaletteEntry = palette[0]
-  let bestScore = Infinity
+  let second: PaletteEntry = palette[0]
+  let dBest = Infinity
+  let dSecond = Infinity
   for (const entry of palette) {
     const s = labDist(entry.lab, targetLab)
-    if (s < bestScore) {
-      bestScore = s
+    if (s < dBest) {
+      dSecond = dBest
+      second = best
+      dBest = s
       best = entry
+    } else if (s < dSecond) {
+      dSecond = s
+      second = entry
     }
   }
-  return best
+  return { best, second, dBest, dSecond }
 }
+
+/** 8×8 Bayer matrix thresholds in 0..1 */
+const BAYER8 = [
+  [0, 32, 8, 40, 2, 34, 10, 42],
+  [48, 16, 56, 24, 50, 18, 58, 26],
+  [12, 44, 4, 36, 14, 46, 6, 38],
+  [60, 28, 52, 20, 62, 30, 54, 22],
+  [3, 35, 11, 43, 1, 33, 9, 41],
+  [51, 19, 59, 27, 49, 17, 57, 25],
+  [15, 47, 7, 39, 13, 45, 5, 37],
+  [63, 31, 55, 23, 61, 29, 53, 21],
+].map((row) => row.map((v) => (v + 0.5) / 64))
+
 
 /**
  * Choose first-layer filament from those actually used in the winning mix,
@@ -155,20 +184,18 @@ function colorKey(rgb: Rgb): number {
   return (rgb.r << 16) | (rgb.g << 8) | rgb.b
 }
 
-/**
- * Solve best translucent stack for one target color.
- * Color match is unconstrained; first-layer policy only arranges the stack.
- */
-export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
-  const layers = opts.mixLayers
-  const palette = buildPalette(layers, opts.filaments)
-  const entry = findBestEntry(target, palette)
-  const first = firstFromCounts(
-    target,
-    entry.counts,
-    opts.filaments,
-    opts.firstLayer,
-  )
+function clampLabChannel(n: number): number {
+  // Lab L is 0–100; a/b roughly -128–128. Keep errors from exploding.
+  return Math.min(80, Math.max(-80, n))
+}
+
+function entryToResult(
+  target: Rgb,
+  entry: PaletteEntry,
+  filaments: Record<FilamentId, FilamentProfile>,
+  firstLayer: FirstLayerSettings,
+): CellSolveResult {
+  const first = firstFromCounts(target, entry.counts, filaments, firstLayer)
   const stack = stackFromCounts(entry.counts, first)
   return {
     stack,
@@ -178,6 +205,23 @@ export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   }
 }
 
+/**
+ * Solve best translucent stack for one target color.
+ * Color match is unconstrained; first-layer policy only arranges the stack.
+ */
+export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
+  const layers = opts.mixLayers
+  const palette = buildPalette(layers, opts.filaments)
+  const { best } = findBestTwo(rgbToLab(target), palette)
+  return entryToResult(target, best, opts.filaments, opts.firstLayer)
+}
+
+/**
+ * Solve best stacks for a pixel grid.
+ * With `opts.width`, applies Lab error diffusion + ordered dither between
+ * near-tied palette entries so gradients mix neighboring count combos
+ * instead of locking into flat color bands.
+ */
 export function solveGrid(
   pixels: Rgb[],
   opts: SolveOptions,
@@ -187,40 +231,110 @@ export function solveGrid(
   const palette = buildPalette(layers, opts.filaments)
   const out: CellSolveResult[] = new Array(pixels.length)
   const total = pixels.length
-  const cache = new Map<number, CellSolveResult>()
+  const width = opts.width && opts.width > 0 ? opts.width : 0
+  const height = width > 0 ? Math.floor(total / width) : 0
+  const canDither = width > 0 && height > 0 && width * height === total
+  const strength =
+    opts.ditherStrength != null
+      ? Math.min(1, Math.max(0, opts.ditherStrength))
+      : canDither
+        ? 1
+        : 0
 
-  for (let i = 0; i < total; i++) {
-    const target = pixels[i]
-    const key = colorKey(target)
-    const hit = cache.get(key)
-    if (hit) {
-      out[i] = {
-        stack: hit.stack,
-        predicted: hit.predicted,
-        target,
-        error: hit.error,
+  if (!canDither || strength <= 0) {
+    const cache = new Map<number, CellSolveResult>()
+    for (let i = 0; i < total; i++) {
+      const target = pixels[i]
+      const key = colorKey(target)
+      const hit = cache.get(key)
+      if (hit) {
+        out[i] = {
+          stack: hit.stack,
+          predicted: hit.predicted,
+          target,
+          error: hit.error,
+        }
+      } else {
+        const { best } = findBestTwo(rgbToLab(target), palette)
+        const result = entryToResult(
+          target,
+          best,
+          opts.filaments,
+          opts.firstLayer,
+        )
+        cache.set(key, result)
+        out[i] = result
       }
-    } else {
-      const entry = findBestEntry(target, palette)
-      const first = firstFromCounts(
+      if (onProgress && (i % 256 === 0 || i === total - 1)) {
+        onProgress(i + 1, total)
+      }
+    }
+    return out
+  }
+
+  const errL = new Float32Array(total)
+  const errA = new Float32Array(total)
+  const errB = new Float32Array(total)
+
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x
+      const target = pixels[i]
+      const [tL, tA, tB] = rgbToLab(target)
+      const adjLab: [number, number, number] = [
+        tL + errL[i] * strength,
+        tA + errA[i] * strength,
+        tB + errB[i] * strength,
+      ]
+      const { best, second, dBest, dSecond } = findBestTwo(adjLab, palette)
+
+      // Ordered dither only for near-ties — wide threshold made whole
+      // gradients shimmer between distant combos and look noisy.
+      let chosen = best
+      const tieGap = dSecond - dBest
+      if (
+        second !== best &&
+        tieGap < 5 &&
+        dSecond < Infinity &&
+        strength > 0
+      ) {
+        const share = dBest / Math.max(1e-6, dBest + dSecond)
+        const thr = BAYER8[y & 7][x & 7]
+        if (thr < share * strength) chosen = second
+      }
+
+      const result = entryToResult(
         target,
-        entry.counts,
+        chosen,
         opts.filaments,
         opts.firstLayer,
       )
-      const stack = stackFromCounts(entry.counts, first)
-      const error = deltaE(entry.predicted, target)
-      const result: CellSolveResult = {
-        stack,
-        predicted: entry.predicted,
-        target,
-        error,
-      }
-      cache.set(key, result)
       out[i] = result
-    }
-    if (onProgress && (i % 256 === 0 || i === total - 1)) {
-      onProgress(i + 1, total)
+
+      const eL = clampLabChannel(adjLab[0] - chosen.lab[0])
+      const eA = clampLabChannel(adjLab[1] - chosen.lab[1])
+      const eB = clampLabChannel(adjLab[2] - chosen.lab[2])
+
+      const diffuse = (nx: number, ny: number, w: number) => {
+        if (nx < 0 || nx >= width || ny < 0 || ny >= height) return
+        const j = ny * width + nx
+        errL[j] += eL * w
+        errA[j] += eA * w
+        errB[j] += eB * w
+      }
+      if (height === 1) {
+        // 1D row: carry full residual forward (FS below-neighbors are OOB)
+        diffuse(x + 1, y, 1)
+      } else {
+        diffuse(x + 1, y, 7 / 16)
+        diffuse(x - 1, y + 1, 3 / 16)
+        diffuse(x, y + 1, 5 / 16)
+        diffuse(x + 1, y + 1, 1 / 16)
+      }
+
+      if (onProgress && (i % 256 === 0 || i === total - 1)) {
+        onProgress(i + 1, total)
+      }
     }
   }
   return out

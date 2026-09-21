@@ -280,6 +280,7 @@ export default function App() {
         const req: WorkerRequest = {
           type: 'solve',
           pixels: nextGrid.pixels,
+          width: nextGrid.width,
           mixLayers,
           whiteBackingLayers,
           firstLayer,

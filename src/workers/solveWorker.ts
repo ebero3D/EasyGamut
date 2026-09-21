@@ -7,6 +7,8 @@ import { solveGrid, type CellSolveResult } from '../lib/color/stackSolver'
 export interface WorkerRequest {
   type: 'solve'
   pixels: Rgb[]
+  /** Grid width — enables error-diffusion dithering across the sheet. */
+  width: number
   mixLayers: number
   whiteBackingLayers: number
   firstLayer: FirstLayerSettings
@@ -41,6 +43,7 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         whiteBackingLayers: msg.whiteBackingLayers,
         firstLayer: msg.firstLayer,
         filaments: msg.filaments,
+        width: msg.width,
       },
       (done, total) => {
         const progress: WorkerProgress = { type: 'progress', done, total }

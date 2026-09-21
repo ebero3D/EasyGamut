@@ -62,7 +62,7 @@ function roundChannel(n: number): number {
 }
 
 /** Soft-saturate so a full stack of one ink reaches deep color. */
-function softDensity(d: number, scale = 1.15): number {
+function softDensity(d: number, scale = 0.85): number {
   if (d <= 0) return 0
   return 1 - Math.exp(-d * scale)
 }
@@ -83,7 +83,10 @@ const REF_STACK = 5
  * mix layer count refines the gamut instead of collapsing pastels to white.
  * Layer order does not matter — only counts.
  *
- * Mono-pigment stacks (no white) return that filament’s calibrated RGB.
+ * Mono-pigment stacks land on that filament’s calibrated RGB. Near-mono mixes
+ * (one pigment ≫ others) are bridged toward count-weighted filament colors so
+ * Y10↔Y9C1 / M10↔M9C1 stay continuous instead of ~45–60 ΔE cliffs that painted
+ * solid yellow and magenta plateaus.
  */
 export function predictStackColor(
   stack: FilamentId[],
@@ -121,36 +124,13 @@ export function predictStackColor(
     return { r: whiteRgb.r, g: whiteRgb.g, b: whiteRgb.b }
   }
 
-  // Exact filament color for a pure pigment stack
-  if (pigmentIds.size === 1 && wCount === 0) {
-    const only = filaments[[...pigmentIds][0]].rgb
-    return { r: only.r, g: only.g, b: only.b }
-  }
+  const whiteFraction = wCount === 0 ? 0 : Math.pow(wCount / n, 0.9)
 
-  const cFrac = cCount / n
-  const mFrac = mCount / n
-  const yFrac = yCount / n
-  const kFrac = kCount / n
-  const wFrac = wCount / n
-
-  // Transmission-weighted ink strength per unit fraction
-  const inkStrength = (id: FilamentId) => {
-    const t = clamp01(filaments[id].transmission, 0.02, 0.98)
-    return Math.max(0.35, 1 - t) * REF_STACK
-  }
-
-  /**
-   * White blend from layer fraction. Keep pastels visible: even a single
-   * pigment layer among many whites stays tinted (pigmentFrac = 1/N).
-   */
-  const whiteFraction = wCount === 0 ? 0 : Math.pow(wFrac, 0.9)
-
-  // Single pigment + white: lerp by pigment fraction of the stack
+  // Single pigment (+ optional white): lerp filament → white by stack fraction.
   if (pigmentIds.size === 1) {
     const onlyId = [...pigmentIds][0]
     const only = filaments[onlyId].rgb
     const pigmentFrac = pigmentCount / n
-    // Slightly boost chroma so 1/N still reads as a clear tint
     const mix = Math.pow(1 - pigmentFrac, 0.9)
     return {
       r: roundChannel(only.r * (1 - mix) + whiteRgb.r * mix),
@@ -160,6 +140,16 @@ export function predictStackColor(
   }
 
   // Multi-pigment CMYK from fractions × reference depth
+  const cFrac = cCount / n
+  const mFrac = mCount / n
+  const yFrac = yCount / n
+  const kFrac = kCount / n
+
+  const inkStrength = (id: FilamentId) => {
+    const t = clamp01(filaments[id].transmission, 0.02, 0.98)
+    return Math.max(0.35, 1 - t) * REF_STACK
+  }
+
   const C = softDensity(cFrac * inkStrength('cyan'))
   const M = softDensity(mFrac * inkStrength('magenta'))
   const Y = softDensity(yFrac * inkStrength('yellow'))
@@ -169,7 +159,6 @@ export function predictStackColor(
   let g = (1 - M) * (1 - K)
   let b = (1 - Y) * (1 - K)
 
-  // Light brand tint from CMY filament RGBs
   let tw = 0
   let tr = 0
   let tg = 0
@@ -203,6 +192,42 @@ export function predictStackColor(
     r = r * (1 - whiteFraction) + wr * whiteFraction
     g = g * (1 - whiteFraction) + wg * whiteFraction
     b = b * (1 - whiteFraction) + wb * whiteFraction
+  }
+
+  /**
+   * Near-mono bridge: pull toward count-weighted filament RGBs when one
+   * pigment dominates. Threshold 0.7 so 8+2 and 9+1 steps both bridge —
+   * mid mixes (≤7/10) keep full subtractive chroma.
+   */
+  const dominance = Math.max(cCount, mCount, yCount, kCount) / pigmentCount
+  if (dominance > 0.7) {
+    let ar = 0
+    let ag = 0
+    let ab = 0
+    const addWeighted = (id: FilamentId, count: number) => {
+      if (count <= 0) return
+      const f = filaments[id]
+      ar += count * (f.rgb.r / 255)
+      ag += count * (f.rgb.g / 255)
+      ab += count * (f.rgb.b / 255)
+    }
+    addWeighted('cyan', cCount)
+    addWeighted('magenta', mCount)
+    addWeighted('yellow', yCount)
+    addWeighted('black', kCount)
+    if (wCount > 0) {
+      ar += wCount * (whiteRgb.r / 255)
+      ag += wCount * (whiteRgb.g / 255)
+      ab += wCount * (whiteRgb.b / 255)
+    }
+    ar /= n
+    ag /= n
+    ab /= n
+    const t = (dominance - 0.7) / 0.3
+    const pull = Math.pow(t, 1.15) * 0.92
+    r = r * (1 - pull) + ar * pull
+    g = g * (1 - pull) + ag * pull
+    b = b * (1 - pull) + ab * pull
   }
 
   return {
