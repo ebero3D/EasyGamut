@@ -58,11 +58,8 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
       }
 
       const color = new THREE.Color(filamentDisplayColor(filaments[mesh.filament]))
-      const mat = new THREE.MeshStandardMaterial({
+      const mat = new THREE.MeshBasicMaterial({
         color,
-        roughness: 0.72,
-        metalness: 0.02,
-        flatShading: true,
         side: THREE.DoubleSide,
       })
       group.add(new THREE.Mesh(geo, mat))
@@ -73,7 +70,7 @@ export function SheetViewer({ meshes, filaments, className }: SheetViewerProps) 
 
     const span = Math.max(maxX, maxY, 1)
     // View from below (first-layer / print face) so colors aren't hidden by white backing
-    camera.position.set(span * 0.08, -span * 0.65, -span * 0.7)
+    camera.position.set(span * 0.15, -span * 0.75, -span * 0.55)
     camera.up.set(0, 0, 1)
     camera.lookAt(0, 0, 0)
 

@@ -65,30 +65,6 @@ function appendBox(
   }
 }
 
-/** Run-length merge cells along X for a fixed y,z,filament */
-function flushRuns(
-  positions: number[],
-  indices: number[],
-  y: number,
-  z0: number,
-  z1: number,
-  cellMm: number,
-  runStart: number,
-  runEnd: number,
-) {
-  if (runEnd <= runStart) return
-  appendBox(
-    positions,
-    indices,
-    runStart * cellMm,
-    y * cellMm,
-    z0,
-    runEnd * cellMm,
-    (y + 1) * cellMm,
-    z1,
-  )
-}
-
 function roundedBorderMask(
   width: number,
   height: number,
@@ -175,45 +151,44 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     borderRadiusMm,
   )
 
-  // Mix layers + white backing
-  for (let z = 0; z < totalLayers; z++) {
-    const z0 = z * layerH
-    const z1 = (z + 1) * layerH
-    const isBacking = z >= mixLayers
+  // Build filament volume, then emit Z-merged columns (much fewer boxes)
+  const volume: FilamentId[] = new Array(width * height * totalLayers)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      const idx = y * width + x
+      for (let z = 0; z < totalLayers; z++) {
+        let fil: FilamentId
+        if (border[idx]) fil = 'black'
+        else if (z >= mixLayers) fil = 'white'
+        else fil = cells[idx].stack[z]
+        volume[(z * height + y) * width + x] = fil
+      }
+    }
+  }
 
-    for (let y = 0; y < height; y++) {
-      let runFilament: FilamentId | null = null
-      let runStart = 0
-
-      for (let x = 0; x <= width; x++) {
-        let fil: FilamentId | null = null
-        if (x < width) {
-          const idx = y * width + x
-          if (border[idx]) {
-            fil = 'black'
-          } else if (isBacking) {
-            fil = 'white'
-          } else {
-            fil = cells[idx].stack[z]
-          }
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      let z = 0
+      while (z < totalLayers) {
+        const fil = volume[(z * height + y) * width + x]
+        let zEnd = z + 1
+        while (
+          zEnd < totalLayers &&
+          volume[(zEnd * height + y) * width + x] === fil
+        ) {
+          zEnd++
         }
-
-        if (fil !== runFilament) {
-          if (runFilament) {
-            flushRuns(
-              buckets[runFilament].positions,
-              buckets[runFilament].indices,
-              y,
-              z0,
-              z1,
-              cellMm,
-              runStart,
-              x,
-            )
-          }
-          runFilament = fil
-          runStart = x
-        }
+        appendBox(
+          buckets[fil].positions,
+          buckets[fil].indices,
+          x * cellMm,
+          y * cellMm,
+          z * layerH,
+          (x + 1) * cellMm,
+          (y + 1) * cellMm,
+          zEnd * layerH,
+        )
+        z = zEnd
       }
     }
   }

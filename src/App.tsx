@@ -20,7 +20,7 @@ import {
   type FirstLayerSettings,
 } from '@/lib/color/firstLayer'
 import type { CellSolveResult } from '@/lib/color/stackSolver'
-import { downloadBlob, exportThreeMF } from '@/lib/export/threeMF'
+import { downloadBlob } from '@/lib/export/threeMF'
 import { buildSheetMeshes, type TriMesh } from '@/lib/geometry/sheet'
 import {
   defaultWidthMm,
@@ -247,8 +247,23 @@ export default function App() {
   const onExport = async () => {
     if (!meshes.length) return
     setExporting(true)
+    await new Promise<void>((r) => setTimeout(r, 30))
     try {
-      const blob = await exportThreeMF(meshes, filaments)
+      const worker = new Worker(
+        new URL('./workers/exportWorker.ts', import.meta.url),
+        { type: 'module' },
+      )
+      const buffer = await new Promise<ArrayBuffer>((resolve, reject) => {
+        worker.onmessage = (ev: MessageEvent) => {
+          const msg = ev.data
+          if (msg.type === 'result') resolve(msg.buffer as ArrayBuffer)
+          else reject(new Error(msg.message || 'Export failed'))
+        }
+        worker.onerror = (e) => reject(e.error ?? new Error(e.message))
+        worker.postMessage({ type: 'export', meshes, filaments })
+      })
+      worker.terminate()
+      const blob = new Blob([buffer], { type: 'model/3mf' })
       const base = (fileName ?? 'chromasheet').replace(/\.[^.]+$/, '')
       downloadBlob(blob, `${base}-cmybw.3mf`)
     } catch (e) {

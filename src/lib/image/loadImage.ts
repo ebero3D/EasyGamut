@@ -17,7 +17,7 @@ export interface ScaleSettings {
   nozzleMm: number
 }
 
-const MAX_CELLS = 180
+const MAX_CELLS = 96
 
 export async function loadImageFile(file: File): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file)

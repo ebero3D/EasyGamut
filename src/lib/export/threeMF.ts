@@ -41,7 +41,6 @@ function buildProjectSettings(
   const types = meshes.map(() => 'PLA')
   const names = meshes.map((m) => filaments[m.filament].name)
 
-  // Minimal JSON-ish settings many Prusa-derived slicers accept inside 3MF
   const settings = {
     filament_colour: colors,
     filament_type: types,
@@ -76,6 +75,32 @@ function modelRels(): string {
 `
 }
 
+/** Build mesh XML using a string buffer to avoid huge intermediate arrays. */
+function appendMeshObject(
+  parts: string[],
+  mesh: TriMesh,
+  objectId: number,
+  materialIndex: number,
+) {
+  parts.push(
+    `  <object id="${objectId}" name="${esc(mesh.name)}" type="model">\n    <mesh>\n      <vertices>\n`,
+  )
+  const v = mesh.vertices
+  for (let i = 0; i < v.length; i += 3) {
+    parts.push(
+      `        <vertex x="${v[i].toFixed(3)}" y="${v[i + 1].toFixed(3)}" z="${v[i + 2].toFixed(3)}" />\n`,
+    )
+  }
+  parts.push(`      </vertices>\n      <triangles>\n`)
+  const idx = mesh.indices
+  for (let i = 0; i < idx.length; i += 3) {
+    parts.push(
+      `        <triangle v1="${idx[i]}" v2="${idx[i + 1]}" v3="${idx[i + 2]}" pid="1" p1="${materialIndex}" />\n`,
+    )
+  }
+  parts.push(`      </triangles>\n    </mesh>\n  </object>\n`)
+}
+
 export async function exportThreeMF(
   meshes: TriMesh[],
   filaments: Record<FilamentId, FilamentProfile>,
@@ -91,38 +116,8 @@ export async function exportThreeMF(
     })
     .join('\n')
 
-  const objectsIndexed = meshes
-    .map((m, i) => {
-      const verts: string[] = []
-      for (let vi = 0; vi < m.vertices.length; vi += 3) {
-        verts.push(
-          `         <vertex x="${m.vertices[vi].toFixed(4)}" y="${m.vertices[vi + 1].toFixed(4)}" z="${m.vertices[vi + 2].toFixed(4)}" />`,
-        )
-      }
-      const tris: string[] = []
-      for (let ti = 0; ti < m.indices.length; ti += 3) {
-        tris.push(
-          `         <triangle v1="${m.indices[ti]}" v2="${m.indices[ti + 1]}" v3="${m.indices[ti + 2]}" pid="1" p1="${i}" />`,
-        )
-      }
-      return `  <object id="${i + 1}" name="${esc(m.name)}" type="model">
-    <mesh>
-      <vertices>
-${verts.join('\n')}
-      </vertices>
-      <triangles>
-${tris.join('\n')}
-      </triangles>
-    </mesh>
-  </object>`
-    })
-    .join('\n')
-
-  const buildItems = meshes
-    .map((_, i) => `    <item objectid="${i + 1}" />`)
-    .join('\n')
-
-  const modelXml = `<?xml version="1.0" encoding="UTF-8"?>
+  const parts: string[] = []
+  parts.push(`<?xml version="1.0" encoding="UTF-8"?>
 <model unit="millimeter" xml:lang="en-US"
   xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02"
   xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">
@@ -132,13 +127,17 @@ ${tris.join('\n')}
     <basematerials id="1">
 ${basematerialsIndexed}
     </basematerials>
-${objectsIndexed}
-  </resources>
-  <build>
-${buildItems}
-  </build>
-</model>
-`
+`)
+
+  meshes.forEach((m, i) => appendMeshObject(parts, m, i + 1, i))
+
+  parts.push(`  </resources>\n  <build>\n`)
+  meshes.forEach((_, i) => {
+    parts.push(`    <item objectid="${i + 1}" />\n`)
+  })
+  parts.push(`  </build>\n</model>\n`)
+
+  const modelXml = parts.join('')
 
   const zip = new JSZip()
   zip.file('[Content_Types].xml', contentTypes())
@@ -151,7 +150,6 @@ ${buildItems}
   meta?.file('model_settings.config', buildModelSettings(meshes))
   meta?.file('project_settings.config', buildProjectSettings(meshes, filaments))
 
-  // Bambu / Orca often look for filament list in a slicer config; add a simple companion
   const filamentList = meshes
     .map((m, i) => `${i + 1}\t${m.name}\t${rgbHex(filaments[m.filament])}`)
     .join('\n')
@@ -160,7 +158,12 @@ ${buildItems}
     `# ChromaSheet filament map (manual fallback)\n# Index\tName\tColor\n${filamentList}\n`,
   )
 
-  return zip.generateAsync({ type: 'blob', compression: 'DEFLATE' })
+  // DEFLATE is fine at level 1 — much faster than default for large meshes
+  return zip.generateAsync({
+    type: 'blob',
+    compression: 'DEFLATE',
+    compressionOptions: { level: 1 },
+  })
 }
 
 export function downloadBlob(blob: Blob, filename: string) {
@@ -168,6 +171,10 @@ export function downloadBlob(blob: Blob, filename: string) {
   const a = document.createElement('a')
   a.href = url
   a.download = filename
+  a.rel = 'noopener'
+  a.style.display = 'none'
+  document.body.appendChild(a)
   a.click()
+  a.remove()
   setTimeout(() => URL.revokeObjectURL(url), 2000)
 }
