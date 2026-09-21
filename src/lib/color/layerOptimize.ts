@@ -1,23 +1,24 @@
 import type { FilamentId, FilamentProfile, Rgb } from './filaments'
 import { FILAMENT_IDS } from './filaments'
-import { deltaE, predictStackColor } from './forwardModel'
 import type { CellSolveResult } from './stackSolver'
 
 /**
  * Reorder layers above Z0 to improve global filament coherence (fewer swaps),
  * without changing each cell's locked first-layer filament.
+ *
+ * Prediction is order-independent, so rearranging a multiset never changes
+ * the Expected color — we only pick a print-friendlier sequence.
  */
 export function optimizeLayerSwaps(
   cells: CellSolveResult[],
-  filaments: Record<FilamentId, FilamentProfile>,
+  _filaments: Record<FilamentId, FilamentProfile>,
   _whiteBackingLayers: number,
-  maxDeltaEIncrease = 1.8,
+  _maxDeltaEIncrease = 1.8,
 ): CellSolveResult[] {
   if (cells.length === 0) return cells
   const layers = cells[0].stack.length
   if (layers < 2) return cells
 
-  // Global preferred order for upper layers: most used filaments first
   const usage = new Map<FilamentId, number>()
   for (const id of FILAMENT_IDS) usage.set(id, 0)
   for (const cell of cells) {
@@ -28,69 +29,51 @@ export function optimizeLayerSwaps(
   const preferred = [...FILAMENT_IDS].sort(
     (a, b) => (usage.get(b) ?? 0) - (usage.get(a) ?? 0),
   )
+  const preferredIndex = new Map<FilamentId, number>()
+  for (let i = 0; i < preferred.length; i++) {
+    preferredIndex.set(preferred[i], i)
+  }
 
   return cells.map((cell) => {
     const first = cell.stack[0]
     const rest = cell.stack.slice(1)
+    const sortedRest = [...rest].sort(
+      (a, b) => (preferredIndex.get(a) ?? 0) - (preferredIndex.get(b) ?? 0),
+    )
 
-    // Sort rest to follow preferred global order while preserving multiset
-    const sortedRest = [...rest].sort((a, b) => {
-      return preferred.indexOf(a) - preferred.indexOf(b)
-    })
-
-    // Also try keeping original 2-instance structure if present
-    const half = Math.floor(layers / 2)
-    let candidateStacks: FilamentId[][] = [
+    const candidates: FilamentId[][] = [
       [first, ...sortedRest],
       cell.stack,
     ]
 
+    const half = Math.floor(layers / 2)
     if (layers === half * 2 && half > 1) {
       const motif = [first, ...sortedRest.slice(0, half - 1)]
       if (motif.length === half) {
-        candidateStacks.push([...motif, ...motif])
+        candidates.push([...motif, ...motif])
       }
     }
 
-    let best = cell
+    let bestStack = cell.stack
     let bestPenalty = Infinity
 
-    for (const stack of candidateStacks) {
-      if (stack[0] !== first) continue
-      if (stack.length !== layers) continue
-      const predicted = predictStackColor(stack, filaments, {
-        includeBackingReflector: false,
-      })
-      const absolute = deltaE(predicted, cell.target)
-      if (absolute > cell.error + maxDeltaEIncrease) {
-        continue
-      }
-
-      // Swap penalty: count transitions along Z
+    for (const stack of candidates) {
+      if (stack[0] !== first || stack.length !== layers) continue
       let swaps = 0
       for (let z = 1; z < stack.length; z++) {
         if (stack[z] !== stack[z - 1]) swaps++
       }
-      const penalty = absolute * 10 + swaps
-      if (penalty < bestPenalty) {
-        bestPenalty = penalty
-        best = {
-          stack,
-          predicted,
-          target: cell.target,
-          error: absolute,
-        }
+      if (swaps < bestPenalty) {
+        bestPenalty = swaps
+        bestStack = stack
       }
     }
 
-    const predicted = predictStackColor(best.stack, filaments, {
-      includeBackingReflector: false,
-    })
     return {
-      stack: best.stack,
-      predicted,
+      stack: bestStack,
+      predicted: cell.predicted,
       target: cell.target,
-      error: deltaE(predicted, cell.target),
+      error: cell.error,
     }
   })
 }
@@ -123,5 +106,4 @@ export function estimateSwapPressure(
   return pressure
 }
 
-// silence unused lint for Rgb if needed
 export type { Rgb }

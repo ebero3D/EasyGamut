@@ -4,7 +4,7 @@ import {
   type FirstLayerSettings,
   pickFirstLayerFilament,
 } from './firstLayer'
-import { deltaE, predictStackColor } from './forwardModel'
+import { deltaE, predictStackColor, rgbToLab } from './forwardModel'
 import { LAYERS_PER_PATTERN } from '../settings'
 
 export interface SolveOptions {
@@ -14,7 +14,7 @@ export interface SolveOptions {
   whiteBackingLayers: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>
-  /** Beam width for search */
+  /** Kept for API compatibility; unused by the palette solver. */
   beamWidth?: number
 }
 
@@ -25,62 +25,170 @@ export interface CellSolveResult {
   error: number
 }
 
-interface BeamNode {
-  stack: FilamentId[]
-  error: number
+type Counts = Record<FilamentId, number>
+
+interface PaletteEntry {
+  counts: Counts
+  predicted: Rgb
+  lab: [number, number, number]
+  unique: number
+  /** True when every count is divisible by patternRepeats (tileable motif). */
+  motifFriendly: boolean
 }
 
-function uniqueCount(stack: FilamentId[]): number {
-  return new Set(stack).size
+function emptyCounts(): Counts {
+  return { cyan: 0, magenta: 0, yellow: 0, black: 0, white: 0 }
 }
 
-function scoreStack(
-  stack: FilamentId[],
-  target: Rgb,
-  opts: SolveOptions,
-): number {
-  const predicted = predictStackColor(stack, opts.filaments, {
-    includeBackingReflector: false,
-  })
-  const de = deltaE(predicted, target)
-  const complexity = Math.max(0, uniqueCount(stack) - 3) * 0.35
-  return de + complexity
-}
-
-function tryMotifRepeat(
-  target: Rgb,
-  first: FilamentId,
-  opts: SolveOptions,
-  motifLen: number,
-  repeats: number,
-): CellSolveResult | null {
-  if (motifLen < 1 || repeats < 1) return null
-  if (opts.mixLayers !== motifLen * repeats) return null
-
-  const beam = opts.beamWidth ?? 10
-  let nodes: BeamNode[] = [{ stack: [first], error: 0 }]
-
-  for (let depth = 1; depth < motifLen; depth++) {
-    const next: BeamNode[] = []
-    for (const node of nodes) {
-      for (const id of MIX_FILAMENT_IDS) {
-        const stack = [...node.stack, id]
-        const repeated = Array.from({ length: repeats }, () => stack).flat()
-        const fullErr = scoreStack(repeated, target, opts)
-        next.push({ stack, error: fullErr })
-      }
+function enumerateCounts(layers: number): Counts[] {
+  const out: Counts[] = []
+  const ids = MIX_FILAMENT_IDS
+  function rec(i: number, remaining: number, cur: Counts) {
+    if (i === ids.length - 1) {
+      cur[ids[i]] = remaining
+      out.push({ ...cur })
+      return
     }
-    next.sort((a, b) => a.error - b.error)
-    nodes = next.slice(0, beam)
+    for (let n = 0; n <= remaining; n++) {
+      cur[ids[i]] = n
+      rec(i + 1, remaining - n, cur)
+    }
+  }
+  rec(0, layers, emptyCounts())
+  return out
+}
+
+function uniqueFromCounts(counts: Counts): number {
+  let n = 0
+  for (const id of MIX_FILAMENT_IDS) {
+    if (counts[id] > 0) n++
+  }
+  return n
+}
+
+function isMotifFriendly(counts: Counts, repeats: number): boolean {
+  if (repeats <= 1) return true
+  for (const id of MIX_FILAMENT_IDS) {
+    if (counts[id] % repeats !== 0) return false
+  }
+  return true
+}
+
+function buildPalette(
+  layers: number,
+  repeats: number,
+  filaments: Record<FilamentId, FilamentProfile>,
+): PaletteEntry[] {
+  const combos = enumerateCounts(layers)
+  const palette: PaletteEntry[] = new Array(combos.length)
+  for (let i = 0; i < combos.length; i++) {
+    const counts = combos[i]
+    const stack = stackFromCounts(counts, null, layers, repeats)
+    const predicted = predictStackColor(stack, filaments, {
+      includeBackingReflector: false,
+    })
+    palette[i] = {
+      counts,
+      predicted,
+      lab: rgbToLab(predicted),
+      unique: uniqueFromCounts(counts),
+      motifFriendly: isMotifFriendly(counts, repeats),
+    }
+  }
+  return palette
+}
+
+/**
+ * Build a printable stack from filament counts.
+ * When `first` is set, slot 0 is locked to that filament (count must include ≥1).
+ * Prefer a repeating motif when counts divide evenly by `repeats`.
+ */
+function stackFromCounts(
+  counts: Counts,
+  first: FilamentId | null,
+  layers: number,
+  repeats: number,
+): FilamentId[] {
+  const rem: Counts = { ...counts }
+  if (first) {
+    if (rem[first] < 1) {
+      throw new Error(`stackFromCounts: missing first filament ${first}`)
+    }
+    rem[first] -= 1
   }
 
-  if (nodes.length === 0) return null
-  const bestMotif = nodes[0].stack
-  const stack = Array.from({ length: repeats }, () => bestMotif).flat()
-  const predicted = predictStackColor(stack, opts.filaments, {
-    includeBackingReflector: false,
-  })
-  return { stack, predicted, target, error: deltaE(predicted, target) }
+  const order: FilamentId[] = first
+    ? [first, ...MIX_FILAMENT_IDS.filter((id) => id !== first)]
+    : [...MIX_FILAMENT_IDS]
+
+  const canMotif =
+    first !== null &&
+    repeats > 1 &&
+    layers % repeats === 0 &&
+    isMotifFriendly(counts, repeats)
+
+  if (canMotif) {
+    const motifLen = layers / repeats
+    const motifCounts: Counts = emptyCounts()
+    for (const id of MIX_FILAMENT_IDS) {
+      motifCounts[id] = counts[id] / repeats
+    }
+    const motif = stackFromCounts(motifCounts, first, motifLen, 1)
+    return Array.from({ length: repeats }, () => motif).flat()
+  }
+
+  // Group identical filaments after the locked first layer for fewer toolchanges.
+  const rest: FilamentId[] = []
+  for (const id of order) {
+    for (let i = 0; i < rem[id]; i++) rest.push(id)
+  }
+  return first ? [first, ...rest] : rest
+}
+
+function labDist(
+  a: [number, number, number],
+  b: [number, number, number],
+): number {
+  return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
+}
+
+function scoreEntry(
+  entry: PaletteEntry,
+  targetLab: [number, number, number],
+): number {
+  const de = labDist(entry.lab, targetLab)
+  const complexity = Math.max(0, entry.unique - 3) * 0.35
+  // Prefer tileable motifs when available (same bias as the old beam path).
+  const motifBias = entry.motifFriendly ? 0 : 2.5
+  return de + complexity + motifBias
+}
+
+function quantizeKey(rgb: Rgb): number {
+  // 5 bits/channel → 32³ buckets; enough for near-duplicate pixels.
+  return ((rgb.r >> 3) << 10) | ((rgb.g >> 3) << 5) | (rgb.b >> 3)
+}
+
+function findBestEntry(
+  target: Rgb,
+  first: FilamentId,
+  palette: PaletteEntry[],
+): PaletteEntry {
+  const targetLab = rgbToLab(target)
+  let best: PaletteEntry | null = null
+  let bestScore = Infinity
+  for (const entry of palette) {
+    if (entry.counts[first] < 1) continue
+    const s = scoreEntry(entry, targetLab)
+    if (s < bestScore) {
+      bestScore = s
+      best = entry
+    }
+  }
+  if (!best) {
+    // Should not happen: all-white / all-one-filament combos exist for any first.
+    best = palette.find((e) => e.counts[first] >= 1) ?? palette[0]
+  }
+  return best
 }
 
 /**
@@ -90,54 +198,19 @@ function tryMotifRepeat(
  * are not part of this stack.
  */
 export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
-  const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
-  const beam = opts.beamWidth ?? 12
   const layers = opts.mixLayers
   const repeats = Math.max(1, Math.round(opts.patternRepeats || 1))
-  const motifLen =
-    layers % repeats === 0 ? layers / repeats : LAYERS_PER_PATTERN
-
-  const motif =
-    motifLen * repeats === layers
-      ? tryMotifRepeat(target, first, opts, motifLen, repeats)
-      : null
-
-  let nodes: BeamNode[] = [{ stack: [first], error: 0 }]
-
-  for (let depth = 1; depth < layers; depth++) {
-    const next: BeamNode[] = []
-    for (const node of nodes) {
-      for (const id of MIX_FILAMENT_IDS) {
-        const stack = [...node.stack, id]
-        const pad = stack[stack.length - 1] ?? 'black'
-        const padded = [
-          ...stack,
-          ...Array.from({ length: layers - stack.length }, () => pad),
-        ]
-        const error = scoreStack(padded, target, opts)
-        next.push({ stack, error })
-      }
-    }
-    next.sort((a, b) => a.error - b.error)
-    nodes = next.slice(0, beam)
-  }
-
-  nodes.sort((a, b) => a.error - b.error)
-  const best = nodes[0]
-  const predicted = predictStackColor(best.stack, opts.filaments, {
-    includeBackingReflector: false,
-  })
-  const unconstrained: CellSolveResult = {
-    stack: best.stack,
+  const palette = buildPalette(layers, repeats, opts.filaments)
+  const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
+  const entry = findBestEntry(target, first, palette)
+  const stack = stackFromCounts(entry.counts, first, layers, repeats)
+  const predicted = entry.predicted
+  return {
+    stack,
     predicted,
     target,
     error: deltaE(predicted, target),
   }
-
-  if (motif && motif.error <= unconstrained.error + 2.5) {
-    return motif
-  }
-  return unconstrained
 }
 
 export function solveGrid(
@@ -145,11 +218,46 @@ export function solveGrid(
   opts: SolveOptions,
   onProgress?: (done: number, total: number) => void,
 ): CellSolveResult[] {
+  const layers = opts.mixLayers
+  const repeats = Math.max(1, Math.round(opts.patternRepeats || 1))
+  // Keep motif length helper available for callers / future UI; layers always
+  // come from mixLayersFromRepeats so this stays consistent with settings.
+  void (layers % repeats === 0 ? layers / repeats : LAYERS_PER_PATTERN)
+
+  const palette = buildPalette(layers, repeats, opts.filaments)
   const out: CellSolveResult[] = new Array(pixels.length)
   const total = pixels.length
+  // Cache by (quantized RGB, first filament) — first layer can differ for
+  // similar colors under fixed policy, so key includes it.
+  const cache = new Map<string, CellSolveResult>()
+
   for (let i = 0; i < total; i++) {
-    out[i] = solveCell(pixels[i], opts)
-    if (onProgress && (i % 64 === 0 || i === total - 1)) {
+    const target = pixels[i]
+    const first = pickFirstLayerFilament(target, opts.filaments, opts.firstLayer)
+    const q = quantizeKey(target)
+    const cacheKey = `${q}|${first}`
+    const hit = cache.get(cacheKey)
+    if (hit) {
+      out[i] = {
+        stack: hit.stack,
+        predicted: hit.predicted,
+        target,
+        error: hit.error,
+      }
+    } else {
+      const entry = findBestEntry(target, first, palette)
+      const stack = stackFromCounts(entry.counts, first, layers, repeats)
+      const error = deltaE(entry.predicted, target)
+      const result: CellSolveResult = {
+        stack,
+        predicted: entry.predicted,
+        target,
+        error,
+      }
+      cache.set(cacheKey, result)
+      out[i] = result
+    }
+    if (onProgress && (i % 256 === 0 || i === total - 1)) {
       onProgress(i + 1, total)
     }
   }

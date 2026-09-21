@@ -43,7 +43,6 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         whiteBackingLayers: msg.whiteBackingLayers,
         firstLayer: msg.firstLayer,
         filaments: msg.filaments,
-        beamWidth: 8,
       },
       (done, total) => {
         const progress: WorkerProgress = { type: 'progress', done, total }

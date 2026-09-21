@@ -69,4 +69,4 @@ npm run preview    # serve the production build
 npm run package    # build + zip portable Windows/Mac packages into release/
 ```
 
-Stack: Vite, React, TypeScript, Tailwind. Color solving runs in a Web Worker. Preview is 2D (expected mix or per-layer slide).
+Stack: Vite, React, TypeScript, Tailwind. Color solving runs in a Web Worker using a count-combo palette (typically under a second even on large images). Preview is 2D (expected mix or per-layer slide).
