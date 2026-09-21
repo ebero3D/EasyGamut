@@ -127,11 +127,20 @@ export function resampleToGrid(
 
 export function gridToImageData(grid: ImageGrid, colors: Rgb[]): ImageData {
   const data = new Uint8ClampedArray(grid.width * grid.height * 4)
-  for (let i = 0; i < colors.length; i++) {
+  const n = grid.width * grid.height
+  for (let i = 0; i < n; i++) {
+    const c = colors[i]
     const o = i * 4
-    data[o] = colors[i].r
-    data[o + 1] = colors[i].g
-    data[o + 2] = colors[i].b
+    if (!c) {
+      data[o] = 0
+      data[o + 1] = 0
+      data[o + 2] = 0
+      data[o + 3] = 255
+      continue
+    }
+    data[o] = c.r
+    data[o + 1] = c.g
+    data[o + 2] = c.b
     data[o + 3] = 255
   }
   return new ImageData(data, grid.width, grid.height)

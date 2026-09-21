@@ -153,6 +153,10 @@ export default function App() {
     try {
       nextGrid = resampleToGrid(sourceImg, widthMm, pixelSizeMm)
       setGrid(nextGrid)
+      // Drop prior solves immediately so preview/mesh code never pairs a new
+      // grid with an old cells array (that crash blanks the whole UI).
+      setCells(null)
+      setMeshes([])
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
@@ -213,24 +217,41 @@ export default function App() {
     filaments,
   ])
 
-  // Build meshes when cells ready
+  // Build meshes when cells ready and still match current mix depth + grid.
+  // Rebuilding with a longer mixLayers than the solved stacks (or a resized
+  // grid) crashes and React unmounts the whole UI to a blank background.
   useEffect(() => {
-    if (!grid || !cells) {
+    if (!grid || !cells?.length) {
       setMeshes([])
       return
     }
-    const built = buildSheetMeshes({
-      width: grid.width,
-      height: grid.height,
-      cellMm: grid.cellMm,
-      cells,
-      mixLayers,
-      whiteBackingLayers,
-      totalThicknessMm,
-      borderWidthMm,
-      borderRadiusMm,
-    })
-    setMeshes(built)
+    if (cells.length !== grid.width * grid.height) {
+      setMeshes([])
+      return
+    }
+    const solvedMix = cells[0]?.stack?.length ?? 0
+    if (solvedMix !== mixLayers) {
+      setMeshes([])
+      return
+    }
+    try {
+      const built = buildSheetMeshes({
+        width: grid.width,
+        height: grid.height,
+        cellMm: grid.cellMm,
+        cells,
+        mixLayers,
+        whiteBackingLayers,
+        totalThicknessMm,
+        borderWidthMm,
+        borderRadiusMm,
+      })
+      setMeshes(built)
+    } catch (e) {
+      console.error(e)
+      setMeshes([])
+      setError(e instanceof Error ? e.message : 'Could not build print geometry.')
+    }
   }, [
     grid,
     cells,
@@ -333,14 +354,21 @@ export default function App() {
     setStale(true)
   }
 
+  const SCALE_MIN = 25
+  const SCALE_MAX = 200
+
   const setWidthFromPercent = (pct: number) => {
-    setScalePercent(pct)
-    setWidthMm(Math.round(baseWidthRef.current * (pct / 100) * 100) / 100)
+    const clamped = Math.min(SCALE_MAX, Math.max(SCALE_MIN, pct))
+    const base = Math.max(0.1, baseWidthRef.current)
+    setScalePercent(clamped)
+    setWidthMm(Math.round(base * (clamped / 100) * 100) / 100)
   }
 
   const setWidthLocked = (w: number) => {
+    const base = Math.max(0.1, baseWidthRef.current)
+    const rawPct = Math.round((w / base) * 1000) / 10
     setWidthMm(w)
-    setScalePercent(Math.round((w / baseWidthRef.current) * 1000) / 10)
+    setScalePercent(Math.min(SCALE_MAX, Math.max(SCALE_MIN, rawPct)))
   }
 
   const setHeightLocked = (h: number) => {
@@ -551,9 +579,9 @@ export default function App() {
                 <span>{scalePercent}%</span>
               </div>
               <Slider
-                value={[scalePercent]}
-                min={25}
-                max={200}
+                value={[Math.min(SCALE_MAX, Math.max(SCALE_MIN, scalePercent))]}
+                min={SCALE_MIN}
+                max={SCALE_MAX}
                 step={1}
                 onValueChange={([v]) => setWidthFromPercent(v)}
               />

@@ -151,16 +151,23 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     borderRadiusMm,
   )
 
+  const isFilamentId = (id: unknown): id is FilamentId =>
+    typeof id === 'string' && id in buckets
+
   // Build filament volume, then emit Z-merged columns (much fewer boxes)
   const volume: FilamentId[] = new Array(width * height * totalLayers)
   for (let y = 0; y < height; y++) {
     for (let x = 0; x < width; x++) {
       const idx = y * width + x
+      const stack = cells[idx]?.stack
       for (let z = 0; z < totalLayers; z++) {
         let fil: FilamentId
         if (border[idx]) fil = 'black'
         else if (z >= mixLayers) fil = 'white'
-        else fil = cells[idx].stack[z]
+        else {
+          const fromStack = stack?.[z]
+          fil = isFilamentId(fromStack) ? fromStack : 'white'
+        }
         volume[(z * height + y) * width + x] = fil
       }
     }
@@ -171,6 +178,11 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
       let z = 0
       while (z < totalLayers) {
         const fil = volume[(z * height + y) * width + x]
+        const bucket = buckets[fil]
+        if (!bucket) {
+          z += 1
+          continue
+        }
         let zEnd = z + 1
         while (
           zEnd < totalLayers &&
@@ -179,8 +191,8 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
           zEnd++
         }
         appendBox(
-          buckets[fil].positions,
-          buckets[fil].indices,
+          bucket.positions,
+          bucket.indices,
           x * cellMm,
           y * cellMm,
           z * layerH,

@@ -36,7 +36,18 @@ function filamentAtLayer(
 ): FilamentId {
   if (isBorder) return 'black'
   if (z >= mixLayers) return 'white'
-  return cell.stack[z]
+  const id = cell.stack[z]
+  // Stale solves can be shorter than the current mix depth — fall back safely.
+  if (
+    id === 'cyan' ||
+    id === 'magenta' ||
+    id === 'yellow' ||
+    id === 'black' ||
+    id === 'white'
+  ) {
+    return id
+  }
+  return 'white'
 }
 
 export function SheetPreview2D({
@@ -100,16 +111,17 @@ export function SheetPreview2D({
 
     canvas.width = grid.width
     canvas.height = grid.height
+    const expectedLen = grid.width * grid.height
 
     if (mode === 'expected') {
-      if (!predicted) return
+      if (!predicted || predicted.length !== expectedLen) return
       ctx.putImageData(gridToImageData(grid, predicted), 0, 0)
       return
     }
 
-    if (!cells || !border) return
+    if (!cells || cells.length !== expectedLen || !border) return
     const z = Math.min(Math.max(0, layerIndex), totalLayers - 1)
-    const colors: Rgb[] = new Array(grid.width * grid.height)
+    const colors: Rgb[] = new Array(expectedLen)
     for (let i = 0; i < cells.length; i++) {
       const id = filamentAtLayer(cells[i], z, mixLayers, border[i])
       colors[i] = filaments[id].rgb
