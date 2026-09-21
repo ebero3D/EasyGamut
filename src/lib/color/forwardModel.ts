@@ -71,7 +71,8 @@ function softDensity(d: number, scale = 1.15): number {
  * Subtractive CMYKW mix for the visualizer / solver.
  *
  * Cyan absorbs red, magenta absorbs green, yellow absorbs blue (classic CMYK).
- * Black absorbs all channels. White washes (dilutes) ink density.
+ * Black absorbs all channels. White lightens by blending toward white filament
+ * in proportion to white vs pigment density (smooth pastel ladder).
  * Layer order does not matter — only counts.
  *
  * Mono-pigment stacks (no white) return that filament’s calibrated RGB so
@@ -108,53 +109,51 @@ export function predictStackColor(
   }
 
   const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 250 }
+  const pigmentDens = cDens + mDens + yDens + kDens
 
-  // White-only (or empty) stacks — Expected shows the mix itself, not over a
-  // dark void. White filament must read as white (grey here made light areas
-  // look muddy and steered the solver away from all-white stacks).
+  // White-only (or empty) stacks — Expected shows the mix itself.
   if (pigmentIds.size === 0) {
     if (wDens <= 0) return { r: 0, g: 0, b: 0 }
     return { r: whiteRgb.r, g: whiteRgb.g, b: whiteRgb.b }
   }
 
-  // Exact filament color for a single pigment with no white wash
+  // Exact filament color for a single pigment with no white
   if (pigmentIds.size === 1 && wDens <= 0) {
     const only = filaments[[...pigmentIds][0]].rgb
     return { r: only.r, g: only.g, b: only.b }
   }
 
-  let C = softDensity(cDens)
-  let M = softDensity(mDens)
-  let Y = softDensity(yDens)
-  let K = softDensity(kDens * 1.2)
+  /**
+   * Fraction of the mix that is white, by density. Using a gentle curve so
+   * 1 pigment + many whites stays a visible pastel (not nearly pure white).
+   * wash^0.85 keeps mid mixes chromatic; never snaps to white until pigment → 0.
+   */
+  const whiteFraction =
+    wDens <= 0
+      ? 0
+      : Math.pow(wDens / (wDens + pigmentDens + 1e-9), 0.85)
 
-  if (wDens > 0) {
-    // Stronger wash so heavy white counts actually lighten toward whiteRgb.
-    const wash = Math.min(0.95, softDensity(wDens * 1.15) * 0.98)
-    C *= 1 - wash
-    M *= 1 - wash
-    Y *= 1 - wash
-    K *= 1 - wash * 0.7
-  }
-
-  // Single pigment + white: lerp filament → white by wash amount
-  if (pigmentIds.size === 1 && wDens > 0) {
+  // Single pigment + white: smooth tint ladder (pastel → full color)
+  if (pigmentIds.size === 1) {
     const only = filaments[[...pigmentIds][0]].rgb
-    const wash = Math.min(0.97, softDensity(wDens * 1.15) * 0.98)
     return {
-      r: roundChannel(only.r * (1 - wash) + whiteRgb.r * wash),
-      g: roundChannel(only.g * (1 - wash) + whiteRgb.g * wash),
-      b: roundChannel(only.b * (1 - wash) + whiteRgb.b * wash),
+      r: roundChannel(only.r * (1 - whiteFraction) + whiteRgb.r * whiteFraction),
+      g: roundChannel(only.g * (1 - whiteFraction) + whiteRgb.g * whiteFraction),
+      b: roundChannel(only.b * (1 - whiteFraction) + whiteRgb.b * whiteFraction),
     }
   }
 
-  // CMYK → RGB
+  // Multi-pigment: build CMYK from inks only, then lean toward white.
+  const C = softDensity(cDens)
+  const M = softDensity(mDens)
+  const Y = softDensity(yDens)
+  const K = softDensity(kDens * 1.2)
+
   let r = (1 - C) * (1 - K)
   let g = (1 - M) * (1 - K)
   let b = (1 - Y) * (1 - K)
 
-  // Light brand tint: pull channels toward the weighted filament RGBs without
-  // destroying subtractive primaries (keeps reds/greens/blues vivid).
+  // Light brand tint from CMY filament RGBs
   let tw = 0
   let tr = 0
   let tg = 0
@@ -179,6 +178,15 @@ export function predictStackColor(
     r = clamp01(r, 0, 1)
     g = clamp01(g, 0, 1)
     b = clamp01(b, 0, 1)
+  }
+
+  if (whiteFraction > 0) {
+    const wr = whiteRgb.r / 255
+    const wg = whiteRgb.g / 255
+    const wb = whiteRgb.b / 255
+    r = r * (1 - whiteFraction) + wr * whiteFraction
+    g = g * (1 - whiteFraction) + wg * whiteFraction
+    b = b * (1 - whiteFraction) + wb * whiteFraction
   }
 
   return {
