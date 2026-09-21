@@ -14,7 +14,8 @@ export interface ImageGrid {
 export interface ScaleSettings {
   /** Physical width in mm (height derived from aspect) */
   widthMm: number
-  nozzleMm: number
+  /** Square color pixel size in mm */
+  pixelSizeMm: number
 }
 
 const MAX_CELLS = 96
@@ -66,17 +67,17 @@ export function widthFromHeight(
 }
 
 /**
- * Resample image into a nozzle-sized grid, preserving aspect ratio.
+ * Resample image into a square pixel grid, preserving aspect ratio.
  */
 export function resampleToGrid(
   img: HTMLImageElement,
   widthMm: number,
-  nozzleMm: number,
+  pixelSizeMm: number,
 ): ImageGrid {
   const sourceWidthPx = img.naturalWidth
   const sourceHeightPx = img.naturalHeight
   const heightMm = heightFromWidth(widthMm, sourceWidthPx, sourceHeightPx)
-  const cellMm = Math.max(0.1, nozzleMm)
+  const cellMm = Math.max(0.2, pixelSizeMm)
 
   let gridW = Math.max(1, Math.round(widthMm / cellMm))
   let gridH = Math.max(1, Math.round(heightMm / cellMm))

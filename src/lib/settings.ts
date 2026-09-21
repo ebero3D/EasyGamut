@@ -17,7 +17,8 @@ export const DEFAULT_PATTERN_REPEATS = 2
 export interface AppSettings {
   filaments: Record<FilamentId, FilamentProfile>
   firstLayer: FirstLayerSettings
-  nozzleMm: number
+  /** Square color pixel / cell size in mm */
+  pixelSizeMm: number
   thicknessMm: number
   patternRepeats: number
   whiteBackingLayers: number
@@ -28,7 +29,7 @@ export interface AppSettings {
 export const DEFAULT_SETTINGS: AppSettings = {
   filaments: structuredClone(DEFAULT_FILAMENTS),
   firstLayer: structuredClone(DEFAULT_FIRST_LAYER),
-  nozzleMm: 0.4,
+  pixelSizeMm: 1,
   thicknessMm: 1.5,
   patternRepeats: DEFAULT_PATTERN_REPEATS,
   whiteBackingLayers: 2,
@@ -36,7 +37,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   borderRadiusMm: 3,
 }
 
-const STORAGE_KEY = 'chromasheet.settings.v1'
+const STORAGE_KEY = 'chromasheet.settings.v2'
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n))
@@ -107,7 +108,16 @@ export function loadSettings(): AppSettings {
     return {
       filaments: sanitizeFilaments(parsed.filaments),
       firstLayer: sanitizeFirstLayer(parsed.firstLayer),
-      nozzleMm: clamp(Number(parsed.nozzleMm ?? 0.4), 0.2, 1.2),
+      pixelSizeMm: clamp(
+        Number(
+          parsed.pixelSizeMm ??
+            // Migrate older saves that used nozzleMm as cell size
+            (parsed as { nozzleMm?: number }).nozzleMm ??
+            1,
+        ),
+        0.2,
+        5,
+      ),
       thicknessMm: clamp(Number(parsed.thicknessMm ?? 1.5), 0.4, 6),
       patternRepeats: clamp(
         Math.round(Number(parsed.patternRepeats ?? DEFAULT_PATTERN_REPEATS)),

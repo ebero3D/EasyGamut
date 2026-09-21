@@ -62,7 +62,9 @@ export default function App() {
   const [firstLayer, setFirstLayer] = useState(
     () => initialSettings().firstLayer,
   )
-  const [nozzleMm, setNozzleMm] = useState(() => initialSettings().nozzleMm)
+  const [pixelSizeMm, setPixelSizeMm] = useState(
+    () => initialSettings().pixelSizeMm,
+  )
   const [widthMm, setWidthMm] = useState(80)
   const [thicknessMm, setThicknessMm] = useState(
     () => initialSettings().thicknessMm,
@@ -126,14 +128,14 @@ export default function App() {
   useEffect(() => {
     if (!sourceImg) return
     try {
-      const g = resampleToGrid(sourceImg, widthMm, nozzleMm)
+      const g = resampleToGrid(sourceImg, widthMm, pixelSizeMm)
       setGrid(g)
       setError(null)
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e))
       setStatus('error')
     }
-  }, [sourceImg, widthMm, nozzleMm])
+  }, [sourceImg, widthMm, pixelSizeMm])
 
   // Solve when grid or color settings change
   useEffect(() => {
@@ -256,7 +258,7 @@ export default function App() {
     (): AppSettings => ({
       filaments,
       firstLayer,
-      nozzleMm,
+      pixelSizeMm,
       thicknessMm,
       patternRepeats,
       whiteBackingLayers,
@@ -266,7 +268,7 @@ export default function App() {
     [
       filaments,
       firstLayer,
-      nozzleMm,
+      pixelSizeMm,
       thicknessMm,
       patternRepeats,
       whiteBackingLayers,
@@ -294,7 +296,7 @@ export default function App() {
     clearSettings()
     setFilaments(d.filaments)
     setFirstLayer(d.firstLayer)
-    setNozzleMm(d.nozzleMm)
+    setPixelSizeMm(d.pixelSizeMm)
     setThicknessMm(d.thicknessMm)
     setPatternRepeats(d.patternRepeats)
     setBorderWidthMm(d.borderWidthMm)
@@ -505,16 +507,22 @@ export default function App() {
             <Label className="mb-3 block">Print settings</Label>
             <div className="space-y-3">
               <div>
-                <Label htmlFor="nozzle">Nozzle / cell size mm</Label>
+                <Label htmlFor="pixel">Pixel size mm</Label>
                 <Input
-                  id="nozzle"
+                  id="pixel"
                   type="number"
                   min={0.2}
-                  max={1.2}
-                  step={0.05}
-                  value={nozzleMm}
-                  onChange={(e) => setNozzleMm(Number(e.target.value) || 0.4)}
+                  max={5}
+                  step={0.1}
+                  value={pixelSizeMm}
+                  onChange={(e) =>
+                    setPixelSizeMm(Number(e.target.value) || 1)
+                  }
                 />
+                <p className="mt-1 text-xs text-[var(--color-fog)]">
+                  Each color cell is {pixelSizeMm}×{pixelSizeMm} mm (default
+                  1×1).
+                </p>
               </div>
               <div>
                 <Label htmlFor="thickness">Total thickness mm</Label>
@@ -712,7 +720,7 @@ export default function App() {
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-4">
             <Label className="mb-2 block">Saved settings</Label>
             <p className="mb-3 text-xs text-[var(--color-fog)]">
-              Filament colors, transmission, nozzle, thickness, mix repeats,
+              Filament colors, transmission, pixel size, thickness, mix repeats,
               border, and bottom-layer order are remembered in this browser.
             </p>
             <div className="flex gap-2">
