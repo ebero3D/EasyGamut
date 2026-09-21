@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, startTransition } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Calculator, Download, ImagePlus, Loader2, Target, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
@@ -76,6 +76,8 @@ export default function App() {
   const [calibrationMode, setCalibrationMode] = useState(false)
   const [calEntering, setCalEntering] = useState(false)
   const [calUpdating, setCalUpdating] = useState(false)
+  /** Only show updating UI if refresh takes long enough to notice. */
+  const [calUpdatingVisible, setCalUpdatingVisible] = useState(false)
   const [correctedFilaments, setCorrectedFilaments] = useState(() =>
     cloneFilaments(boot.filaments),
   )
@@ -133,6 +135,15 @@ export default function App() {
   const calUpdateGen = useRef(0)
 
   useEffect(() => {
+    if (!calUpdating) {
+      setCalUpdatingVisible(false)
+      return
+    }
+    const t = window.setTimeout(() => setCalUpdatingVisible(true), 140)
+    return () => window.clearTimeout(t)
+  }, [calUpdating])
+
+  useEffect(() => {
     if (!calibrationMode || !calCells?.length) {
       setCalPredicted(null)
       setCalUpdating(false)
@@ -141,15 +152,13 @@ export default function App() {
     const gen = ++calUpdateGen.current
     setCalUpdating(true)
     const timer = window.setTimeout(() => {
-      startTransition(() => {
-        if (gen !== calUpdateGen.current) return
-        const next = calCells.map((cell) =>
-          predictStackColor(cell.stack, correctedFilaments),
-        )
-        setCalPredicted(next)
-        setCalUpdating(false)
-      })
-    }, 16)
+      if (gen !== calUpdateGen.current) return
+      const next = calCells.map((cell) =>
+        predictStackColor(cell.stack, correctedFilaments),
+      )
+      setCalPredicted(next)
+      setCalUpdating(false)
+    }, 0)
     return () => window.clearTimeout(timer)
   }, [calibrationMode, calCells, correctedFilaments])
 
@@ -599,7 +608,8 @@ export default function App() {
     sourceImg != null && status !== 'solving' && !calibrationMode
   const calWorking =
     calEntering || (calibrationMode && status === 'solving')
-  const showCalBar = calWorking || (calibrationMode && calUpdating)
+  // Header bar only for real work (open/solve) — not for instant corrected tweaks.
+  const showCalBar = calWorking
   const calBarLabel = calWorking
     ? status === 'solving'
       ? 'Building calibration preview…'
@@ -610,6 +620,7 @@ export default function App() {
       ? progress
       : 0.12
     : null
+  const showCalUpdateUi = calibrationMode && calUpdatingVisible
 
   return (
     <div className="min-h-screen">
@@ -799,7 +810,7 @@ export default function App() {
                     <Loader2 className="h-3 w-3 animate-spin text-[var(--color-signal)]" />
                     {calBarLabel}
                   </span>
-                ) : calUpdating ? (
+                ) : showCalUpdateUi ? (
                   <span className="inline-flex items-center gap-1.5">
                     <Loader2 className="h-3 w-3 animate-spin text-[var(--color-signal)]" />
                     Updating corrected preview…
@@ -1064,10 +1075,12 @@ export default function App() {
                 Edit live — the calibration preview updates instantly. Magenta
                 stays where magenta was; only the look changes.
               </p>
-              {(calUpdating || calWorking) && (
+              {(calWorking || showCalUpdateUi) && (
                 <div className="mb-2">
                   <div className="mb-1 flex justify-between text-[10px] text-[var(--color-mist)]">
-                    <span>{calBarLabel}</span>
+                    <span>
+                      {calWorking ? calBarLabel : 'Updating corrected preview…'}
+                    </span>
                     <span>
                       {calBarPct == null
                         ? '…'

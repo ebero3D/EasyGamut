@@ -102,11 +102,23 @@ export function predictStackColor(
     }
   }
 
-  const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 255 }
+  const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 250 }
   let rgb: [number, number, number]
 
   if (pigmentW <= 0) {
-    rgb = [whiteRgb.r, whiteRgb.g, whiteRgb.b]
+    // White-only stacks: transmission controls opacity over the dark void
+    // used by Expected / calibration preview (no backlight). Opaque white
+    // stays bright; clearer white lets the dark background show through.
+    if (whiteW <= 0) {
+      rgb = [0, 0, 0]
+    } else {
+      const opacity = Math.min(1, whiteW / (whiteW + 0.28))
+      rgb = [
+        whiteRgb.r * opacity,
+        whiteRgb.g * opacity,
+        whiteRgb.b * opacity,
+      ]
+    }
   } else if (pigments.size === 1 && whiteW === 0) {
     const only = filaments[[...pigments][0]].rgb
     rgb = [only.r, only.g, only.b]
@@ -119,7 +131,8 @@ export function predictStackColor(
   }
 
   if (whiteW > 0 && pigmentW > 0) {
-    const t = whiteW / (whiteW + pigmentW)
+    // Stronger whitening response so transmission tweaks are visible.
+    const t = Math.min(0.92, (whiteW * 1.35) / (whiteW * 1.35 + pigmentW))
     rgb = [
       rgb[0] * (1 - t) + whiteRgb.r * t,
       rgb[1] * (1 - t) + whiteRgb.g * t,
