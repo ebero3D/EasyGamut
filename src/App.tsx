@@ -17,6 +17,7 @@ import {
 import { DEFAULT_FIRST_LAYER } from '@/lib/color/firstLayer'
 import type { CellSolveResult } from '@/lib/color/stackSolver'
 import { downloadBlob } from '@/lib/export/threeMF'
+import { predictStackColor } from '@/lib/color/forwardModel'
 import { buildSheetMeshes, type TriMesh } from '@/lib/geometry/sheet'
 import {
   defaultWidthMm,
@@ -97,8 +98,11 @@ export default function App() {
   }, [widthMm, sourceImg])
 
   const predicted = useMemo(
-    () => (cells ? cells.map((c) => c.predicted) : null),
-    [cells],
+    () =>
+      cells
+        ? cells.map((cell) => predictStackColor(cell.stack, filaments))
+        : null,
+    [cells, filaments],
   )
 
   const avgError = useMemo(() => {
@@ -107,16 +111,13 @@ export default function App() {
     return sum / cells.length
   }, [cells])
 
-  /** Unique colors visible in the Expected output (from mix prediction). */
+  /** Unique colors visible in the Expected output (from the subtractive mix). */
   const outputColorCount = useMemo(() => {
-    if (!cells?.length) return null
+    if (!predicted?.length) return null
     const used = new Set<string>()
-    for (const cell of cells) {
-      const { r, g, b } = cell.predicted
-      used.add(`${r},${g},${b}`)
-    }
+    for (const { r, g, b } of predicted) used.add(`${r},${g},${b}`)
     return used.size
-  }, [cells])
+  }, [predicted])
 
   useEffect(() => {
     return () => {

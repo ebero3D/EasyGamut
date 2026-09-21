@@ -47,46 +47,85 @@ export function deltaE(a: Rgb, b: Rgb): number {
 
 export interface PredictOptions {
   /**
-   * When false (default), ignore the physical white backing layers and only
-   * evaluate the CMYBW mix stack — used for Expected output.
-   * When true, place an opaque white reflector behind the mix (print-like).
+   * Kept for callers. The visualizer mix is the pigment blend itself;
+   * backing sheets are not composited into the color.
    */
   includeBackingReflector?: boolean
 }
 
+function clamp01(n: number, min: number, max: number): number {
+  return Math.min(max, Math.max(min, n))
+}
+
+function roundChannel(n: number): number {
+  return Math.round(clamp01(n, 0, 255))
+}
+
 /**
- * Predict appearance of a CMYBW mix stack.
- * White filament inside `stack` mixes normally. The separate top white
- * backing layers are not part of `stack` and are ignored unless
- * `includeBackingReflector` is true.
+ * Subtractive CMYKW mix for the visualizer.
+ *
+ * Each filament is a pigment. The mix is the transmission-weighted geometric
+ * mean of those pigments, which is how overlapping filters combine:
+ * cyan + yellow → green, cyan + magenta → blue, magenta + yellow → red.
+ * Black darkens every channel. White lightens the mix toward white.
+ * Layer order does not matter. Repeating one pigment does not crush it to black.
+ *
+ * The separate white backing sheets are not part of `stack`. They are not
+ * blended in here — this is the color of the mix itself.
  */
 export function predictStackColor(
   stack: FilamentId[],
   filaments: Record<FilamentId, FilamentProfile>,
   whiteBackingLayersOrOpts: number | PredictOptions = {},
 ): Rgb {
-  // Back-compat: old callers passed whiteBackingLayers as a number
-  const opts: PredictOptions =
-    typeof whiteBackingLayersOrOpts === 'number'
-      ? { includeBackingReflector: whiteBackingLayersOrOpts > 0 }
-      : whiteBackingLayersOrOpts
+  void whiteBackingLayersOrOpts
+  const MIN = 1
+  let pigmentW = 0
+  const log: [number, number, number] = [0, 0, 0]
+  let whiteW = 0
+  const pigments = new Set<FilamentId>()
 
-  // Expected output: no backing influence — start from black, mix only
-  // With reflector: opaque white behind the translucent mix
-  let lin: [number, number, number] = opts.includeBackingReflector
-    ? rgbToLinear(filaments.white.rgb)
-    : [0, 0, 0]
+  for (const id of stack) {
+    const filament = filaments[id]
+    if (!filament) continue
+    const transmission = clamp01(filament.transmission, 0.02, 0.98)
+    const weight = Math.max(0.04, 1 - transmission)
+    if (id === 'white') {
+      whiteW += weight
+      continue
+    }
+    pigments.add(id)
+    pigmentW += weight
+    const rgb = [filament.rgb.r, filament.rgb.g, filament.rgb.b]
+    for (let c = 0; c < 3; c++) {
+      log[c] += weight * Math.log(Math.max(MIN, rgb[c]))
+    }
+  }
 
-  for (let i = stack.length - 1; i >= 0; i--) {
-    const f = filaments[stack[i]]
-    const t = Math.min(0.95, Math.max(0.02, f.transmission))
-    const fl = rgbToLinear(f.rgb)
-    lin = [
-      lin[0] * t + fl[0] * (1 - t),
-      lin[1] * t + fl[1] * (1 - t),
-      lin[2] * t + fl[2] * (1 - t),
+  const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 255 }
+  let rgb: [number, number, number]
+
+  if (pigmentW <= 0) {
+    rgb = [whiteRgb.r, whiteRgb.g, whiteRgb.b]
+  } else if (pigments.size === 1 && whiteW === 0) {
+    const only = filaments[[...pigments][0]].rgb
+    rgb = [only.r, only.g, only.b]
+  } else {
+    rgb = [
+      Math.exp(log[0] / pigmentW),
+      Math.exp(log[1] / pigmentW),
+      Math.exp(log[2] / pigmentW),
     ]
   }
 
-  return linearToRgb(lin)
+  if (whiteW > 0 && pigmentW > 0) {
+    const t = whiteW / (whiteW + pigmentW)
+    rgb = [
+      rgb[0] * (1 - t) + whiteRgb.r * t,
+      rgb[1] * (1 - t) + whiteRgb.g * t,
+      rgb[2] * (1 - t) + whiteRgb.b * t,
+    ]
+  }
+
+  return { r: roundChannel(rgb[0]), g: roundChannel(rgb[1]), b: roundChannel(rgb[2]) }
 }
