@@ -52,7 +52,7 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 - One color cell per image pixel when the print can resolve it (smallest cell **0.3×0.3 mm**, Arachne-friendly for a 0.4 mm nozzle); physical pixel size = print size ÷ pixel count. Longest edge up to **400 mm**
 - Photos denser than 0.3 mm at your print size are sampled only down to that printable density. After solving, islands smaller than that feature size are merged into neighboring filaments so the slicer is not flooded with single-cell dots
 - A finer **0.2 mm** floor is reserved in code for a future 0.2 mm nozzle workflow (no UI toggle)
-- Settings profiles download as `.chromasheet.json` cards; the last uploaded/applied profile is remembered for next launch
+- Settings profiles download as `.chromasheet.json` cards. Uploading a profile sets its name from the **file name**. The last loaded profile is saved into the app’s local data (desktop) / browser storage and restored on next launch.
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print
 

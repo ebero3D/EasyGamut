@@ -4,12 +4,63 @@
  * (no browser chrome / tabs / address bar).
  */
 import { createServer } from 'node:http'
-import { readFileSync, existsSync, statSync } from 'node:fs'
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from 'node:fs'
 import { extname, join, normalize, sep } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { app, BrowserWindow, Menu, shell, dialog } from 'electron'
+import { app, BrowserWindow, Menu, shell, dialog, ipcMain } from 'electron'
 
 const __dirname = fileURLToPath(new URL('.', import.meta.url))
+
+/** Stable loopback port so the origin stays consistent across launches. */
+const DESKTOP_PORT = 14521
+
+/** Last-loaded settings profile — lives in Electron userData. */
+const PROFILE_FILE = 'last-profile.chromasheet.json'
+
+function profilePath() {
+  return join(app.getPath('userData'), PROFILE_FILE)
+}
+
+function registerProfileIpc() {
+  ipcMain.handle('profile:save', (_event, json) => {
+    if (typeof json !== 'string') return false
+    try {
+      const dir = app.getPath('userData')
+      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+      writeFileSync(profilePath(), json, 'utf8')
+      return true
+    } catch {
+      return false
+    }
+  })
+
+  ipcMain.handle('profile:load', () => {
+    try {
+      const p = profilePath()
+      if (!existsSync(p)) return null
+      return readFileSync(p, 'utf8')
+    } catch {
+      return null
+    }
+  })
+
+  ipcMain.handle('profile:clear', () => {
+    try {
+      const p = profilePath()
+      if (existsSync(p)) unlinkSync(p)
+      return true
+    } catch {
+      return false
+    }
+  })
+}
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -75,15 +126,25 @@ function startStaticServer(root) {
       }
     })
 
-    server.listen(0, '127.0.0.1', () => {
+    const onListen = () => {
       const addr = server.address()
       if (!addr || typeof addr === 'string') {
         reject(new Error('Could not bind local server'))
         return
       }
       resolve({ server, port: addr.port })
+    }
+
+    server.once('error', (err) => {
+      if (err && err.code === 'EADDRINUSE') {
+        // Fall back to an ephemeral port if the preferred one is taken.
+        server.listen(0, '127.0.0.1', onListen)
+        return
+      }
+      reject(err)
     })
-    server.on('error', reject)
+
+    server.listen(DESKTOP_PORT, '127.0.0.1', onListen)
   })
 }
 
@@ -148,6 +209,7 @@ async function createWindow() {
 }
 
 app.whenReady().then(() => {
+  registerProfileIpc()
   void createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) void createWindow()

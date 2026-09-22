@@ -46,8 +46,10 @@ import {
   buildProfileCard,
   clearSettings,
   DEFAULT_SETTINGS,
+  isDesktopApp,
   loadSettings,
   loadStoredProfile,
+  loadStoredProfileAsync,
   MAX_MIX_LAYERS,
   MIN_MIX_LAYERS,
   profileCardToJson,
@@ -515,15 +517,6 @@ export default function App() {
     ],
   )
 
-  // Remember profile-related settings across sessions (last uploaded / edited).
-  useEffect(() => {
-    if (!persistReady.current) {
-      persistReady.current = true
-      return
-    }
-    saveSettings(currentSettings, profileName)
-  }, [currentSettings, profileName])
-
   const applySettings = useCallback((s: AppSettings) => {
     setFilaments(structuredClone(s.filaments))
     setPixelSizeMm(s.pixelSizeMm)
@@ -533,6 +526,34 @@ export default function App() {
     setBorderRadiusMm(s.borderRadiusMm)
     setStale(true)
   }, [])
+
+  // Restore last-loaded profile from desktop app files (or localStorage).
+  useEffect(() => {
+    let cancelled = false
+    void (async () => {
+      if (isDesktopApp()) {
+        const card = await loadStoredProfileAsync()
+        if (cancelled) return
+        if (card) {
+          applySettings(card.settings)
+          setProfileName(card.name)
+          setCorrectedFilaments(cloneFilaments(card.settings.filaments))
+        }
+      }
+      if (!cancelled) persistReady.current = true
+    })()
+    // Browser: enable persistence immediately (localStorage is sync).
+    if (!isDesktopApp()) persistReady.current = true
+    return () => {
+      cancelled = true
+    }
+  }, [applySettings])
+
+  // Remember profile-related settings across sessions (last uploaded / edited).
+  useEffect(() => {
+    if (!persistReady.current) return
+    saveSettings(currentSettings, profileName)
+  }, [currentSettings, profileName])
 
   const downloadProfileCard = useCallback(
     (settings: AppSettings, name?: string) => {
@@ -563,7 +584,7 @@ export default function App() {
       applySettings(settings)
       setProfileName(name)
       setCorrectedFilaments(cloneFilaments(settings.filaments))
-      setSettingsNote(`Loaded profile “${name}” — saved for next visit.`)
+      setSettingsNote(`Loaded profile “${name}” — saved for next launch.`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load that profile.')
       setStatus('error')
@@ -1263,10 +1284,14 @@ export default function App() {
                   <input
                     id="profile-name"
                     className="mt-1 flex h-9 w-full rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                    placeholder="e.g. Bambu matte CMYBW"
+                    placeholder="From upload file name"
                     value={profileName}
                     onChange={(e) => setProfileName(e.target.value)}
                   />
+                  <p className="mt-1 text-xs text-[var(--color-fog)]">
+                    Uploads use the file name as the profile name. The last
+                    loaded profile is restored on next launch.
+                  </p>
                 </div>
               )}
               <input

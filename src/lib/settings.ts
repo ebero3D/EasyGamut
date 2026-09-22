@@ -52,8 +52,66 @@ const STORAGE_KEY = 'chromasheet.settings.v3'
 /** Last uploaded/applied profile card (settings + name). */
 const PROFILE_STORAGE_KEY = 'chromasheet.profile.v3'
 
+function getDesktop(): ChromasheetDesktop | undefined {
+  if (typeof window === 'undefined') return undefined
+  return window.chromasheetDesktop
+}
+
+/** True when running inside the Electron desktop shell. */
+export function isDesktopApp(): boolean {
+  return getDesktop()?.isDesktop === true
+}
+
+/**
+ * Display name for an uploaded profile file.
+ * Uses the file name (strips `.chromasheet.json` / `.json`) so versions are obvious.
+ */
+export function profileNameFromFileName(fileName: string): string {
+  let name = fileName.trim()
+  const lower = name.toLowerCase()
+  if (lower.endsWith('.chromasheet.json')) {
+    name = name.slice(0, -'.chromasheet.json'.length)
+  } else if (lower.endsWith('.json')) {
+    name = name.slice(0, -'.json'.length)
+  }
+  return name.trim() || fileName
+}
+
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n))
+}
+
+function cardFromRaw(raw: string): SettingsProfileCard | null {
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    const { settings, name } = parseProfileCard(parsed)
+    const obj =
+      parsed && typeof parsed === 'object'
+        ? (parsed as Record<string, unknown>)
+        : {}
+    return {
+      kind: PROFILE_KIND,
+      version: PROFILE_VERSION,
+      name,
+      exportedAt:
+        typeof obj.exportedAt === 'string'
+          ? obj.exportedAt
+          : new Date().toISOString(),
+      settings,
+    }
+  } catch {
+    return null
+  }
+}
+
+function saveLocalProfile(card: SettingsProfileCard): void {
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, profileCardToJson(card))
+    // Keep legacy key in sync so older code paths still see settings.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(card.settings))
+  } catch {
+    /* quota / private mode */
+  }
 }
 
 function sanitizeFilaments(
@@ -201,35 +259,42 @@ export function loadStoredProfile(): SettingsProfileCard | null {
         settings,
       }
     }
-    const parsed = JSON.parse(raw) as unknown
-    const { settings, name } = parseProfileCard(parsed)
-    const obj =
-      parsed && typeof parsed === 'object'
-        ? (parsed as Record<string, unknown>)
-        : {}
-    return {
-      kind: PROFILE_KIND,
-      version: PROFILE_VERSION,
-      name,
-      exportedAt:
-        typeof obj.exportedAt === 'string'
-          ? obj.exportedAt
-          : new Date().toISOString(),
-      settings,
-    }
+    return cardFromRaw(raw)
   } catch {
     return null
   }
 }
 
+/**
+ * Prefer the desktop userData file when available; fall back to localStorage.
+ * Call on app boot so the last loaded profile is restored.
+ */
+export async function loadStoredProfileAsync(): Promise<SettingsProfileCard | null> {
+  const desktop = getDesktop()
+  if (desktop) {
+    try {
+      const raw = await desktop.loadProfile()
+      if (raw) {
+        const card = cardFromRaw(raw)
+        if (card) {
+          // Mirror into localStorage so sync paths stay consistent.
+          saveLocalProfile(card)
+          return card
+        }
+      }
+    } catch {
+      /* fall through */
+    }
+  }
+  return loadStoredProfile()
+}
+
 /** Overwrite the app’s remembered profile (used after upload / apply). */
 export function saveStoredProfile(card: SettingsProfileCard): void {
-  try {
-    localStorage.setItem(PROFILE_STORAGE_KEY, profileCardToJson(card))
-    // Keep legacy key in sync so older code paths still see settings.
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(card.settings))
-  } catch {
-    /* quota / private mode */
+  saveLocalProfile(card)
+  const desktop = getDesktop()
+  if (desktop) {
+    void desktop.saveProfile(profileCardToJson(card))
   }
 }
 
@@ -307,7 +372,9 @@ export async function readProfileFile(
   } catch {
     throw new Error('Could not read that file as JSON.')
   }
-  return parseProfileCard(parsed)
+  const { settings } = parseProfileCard(parsed)
+  // Always use the upload file name so the loaded version is obvious.
+  return { settings, name: profileNameFromFileName(file.name) }
 }
 
 /** Persist current settings under the given profile name. */
@@ -324,5 +391,9 @@ export function clearSettings(): void {
     localStorage.removeItem(PROFILE_STORAGE_KEY)
   } catch {
     /* ignore */
+  }
+  const desktop = getDesktop()
+  if (desktop) {
+    void desktop.clearProfile()
   }
 }
