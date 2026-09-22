@@ -288,19 +288,30 @@ export function solveGrid(
       ]
       const { best, second, dBest, dSecond } = findBestTwo(adjLab, palette)
 
-      // Ordered dither only for near-ties — wide threshold made whole
-      // gradients shimmer between distant combos and look noisy.
+      // Continuity: when best/second are close to the target, prefer the one
+      // nearer the left (or above) neighbor so M+C↔M+Y axis swaps don't paint
+      // a hard vertical edge across a smooth hue ramp.
       let chosen = best
       const tieGap = dSecond - dBest
-      if (
-        second !== best &&
-        tieGap < 5 &&
-        dSecond < Infinity &&
-        strength > 0
-      ) {
-        const share = dBest / Math.max(1e-6, dBest + dSecond)
-        const thr = BAYER8[y & 7][x & 7]
-        if (thr < share * strength) chosen = second
+      if (second !== best && tieGap < 10 && dSecond < Infinity) {
+        const prev =
+          x > 0 ? out[i - 1] : y > 0 ? out[(y - 1) * width + x] : null
+        if (prev) {
+          const prevLab = rgbToLab(prev.predicted)
+          const dBestN = labDist(best.lab, prevLab)
+          const dSecondN = labDist(second.lab, prevLab)
+          // Only override when second is clearly more continuous and still
+          // a competitive match to the (error-adjusted) target.
+          if (dSecondN + 3 < dBestN && dSecond < dBest + 8) {
+            chosen = second
+          }
+        }
+        // Ordered dither for remaining near-ties
+        if (chosen === best && tieGap < 6 && strength > 0) {
+          const share = dBest / Math.max(1e-6, dBest + dSecond)
+          const thr = BAYER8[y & 7][x & 7]
+          if (thr < share * strength) chosen = second
+        }
       }
 
       const result = entryToResult(

@@ -61,7 +61,10 @@ function roundChannel(n: number): number {
   return Math.round(clamp01(n, 0, 255))
 }
 
-/** Soft-saturate so a full stack of one ink reaches deep color. */
+/**
+ * Beer–Lambert soft saturations: absorption grows with optical density, then
+ * asymptotes. Scale tuned so mid count steps stay distinguishable.
+ */
 function softDensity(d: number, scale = 0.85): number {
   if (d <= 0) return 0
   return 1 - Math.exp(-d * scale)
@@ -70,23 +73,23 @@ function softDensity(d: number, scale = 0.85): number {
 /**
  * Reference stack depth for absorption strength. Fractions of the mix are
  * scaled to this so 1/5 cyan at 5 layers ≈ 2/10 cyan at 10 layers — more
- * layers add finer steps instead of washing every sparse tint toward white.
+ * layers add finer physical steps instead of washing sparse tints to white.
  */
 const REF_STACK = 5
 
 /**
- * Subtractive CMYKW mix for the visualizer / solver.
+ * Subtractive CMYKW mix — models translucent filament stacks for Expected /
+ * solver so the preview matches what the printed cell stacks produce.
  *
- * Cyan absorbs red, magenta absorbs green, yellow absorbs blue (classic CMYK).
- * Black absorbs all channels. White lightens by blend toward white filament.
- * Appearance depends on **layer fractions** (counts / stack length), so raising
- * mix layer count refines the gamut instead of collapsing pastels to white.
- * Layer order does not matter — only counts.
+ * Cyan absorbs red, magenta absorbs green, yellow absorbs blue.
+ * Black absorbs all channels. White lightens toward white filament.
+ * Appearance depends on layer fractions (counts / stack length).
+ * Layer order does not matter — only counts (same as the mesh exporter).
  *
- * Mono-pigment stacks land on that filament’s calibrated RGB. Near-mono mixes
- * (one pigment ≫ others) are bridged toward count-weighted filament colors so
- * Y10↔Y9C1 / M10↔M9C1 stay continuous instead of ~45–60 ΔE cliffs that painted
- * solid yellow and magenta plateaus.
+ * Pure single-pigment stacks land on that filament’s calibrated RGB.
+ * Near-mono multi-pigment mixes are pulled toward the count-weighted filament
+ * average so replacing 1 layer of a pure stack doesn’t invent a discontinuous
+ * jump the printer cannot make.
  */
 export function predictStackColor(
   stack: FilamentId[],
@@ -126,7 +129,7 @@ export function predictStackColor(
 
   const whiteFraction = wCount === 0 ? 0 : Math.pow(wCount / n, 0.9)
 
-  // Single pigment (+ optional white): lerp filament → white by stack fraction.
+  // Single pigment (+ optional white): transmittance toward white filament.
   if (pigmentIds.size === 1) {
     const onlyId = [...pigmentIds][0]
     const only = filaments[onlyId].rgb
@@ -139,7 +142,6 @@ export function predictStackColor(
     }
   }
 
-  // Multi-pigment CMYK from fractions × reference depth
   const cFrac = cCount / n
   const mFrac = mCount / n
   const yFrac = yCount / n
@@ -159,6 +161,7 @@ export function predictStackColor(
   let g = (1 - M) * (1 - K)
   let b = (1 - Y) * (1 - K)
 
+  // Brand tint from CMY filament RGBs (calibrated appearance)
   let tw = 0
   let tr = 0
   let tg = 0
@@ -195,9 +198,11 @@ export function predictStackColor(
   }
 
   /**
-   * Near-mono bridge: pull toward count-weighted filament RGBs when one
-   * pigment dominates. Threshold 0.7 so 8+2 and 9+1 steps both bridge —
-   * mid mixes (≤7/10) keep full subtractive chroma.
+   * Near-mono continuity: when one pigment dominates the stack, pull toward
+   * the count-weighted filament RGB so a 10-yellow cell and a 9Y+1C cell
+   * don’t invent a discontinuous jump. Both are real printable stacks; this
+   * keeps their predicted appearance consistent with calibrated filament
+   * colors at the mono end.
    */
   const dominance = Math.max(cCount, mCount, yCount, kCount) / pigmentCount
   if (dominance > 0.7) {
