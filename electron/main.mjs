@@ -28,38 +28,53 @@ function profilePath() {
   return join(app.getPath('userData'), PROFILE_FILE)
 }
 
+function readProfileFile() {
+  try {
+    const p = profilePath()
+    if (!existsSync(p)) return null
+    return readFileSync(p, 'utf8')
+  } catch {
+    return null
+  }
+}
+
+function writeProfileFile(json) {
+  if (typeof json !== 'string') return false
+  try {
+    const dir = app.getPath('userData')
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
+    writeFileSync(profilePath(), json, 'utf8')
+    return true
+  } catch {
+    return false
+  }
+}
+
+function clearProfileFile() {
+  try {
+    const p = profilePath()
+    if (existsSync(p)) unlinkSync(p)
+    return true
+  } catch {
+    return false
+  }
+}
+
 function registerProfileIpc() {
-  ipcMain.handle('profile:save', (_event, json) => {
-    if (typeof json !== 'string') return false
-    try {
-      const dir = app.getPath('userData')
-      if (!existsSync(dir)) mkdirSync(dir, { recursive: true })
-      writeFileSync(profilePath(), json, 'utf8')
-      return true
-    } catch {
-      return false
-    }
+  // Sync handlers — used at preload / first paint so restore cannot race.
+  ipcMain.on('profile:load-sync', (event) => {
+    event.returnValue = readProfileFile()
+  })
+  ipcMain.on('profile:save-sync', (event, json) => {
+    event.returnValue = writeProfileFile(json)
+  })
+  ipcMain.on('profile:clear-sync', (event) => {
+    event.returnValue = clearProfileFile()
   })
 
-  ipcMain.handle('profile:load', () => {
-    try {
-      const p = profilePath()
-      if (!existsSync(p)) return null
-      return readFileSync(p, 'utf8')
-    } catch {
-      return null
-    }
-  })
-
-  ipcMain.handle('profile:clear', () => {
-    try {
-      const p = profilePath()
-      if (existsSync(p)) unlinkSync(p)
-      return true
-    } catch {
-      return false
-    }
-  })
+  ipcMain.handle('profile:save', (_event, json) => writeProfileFile(json))
+  ipcMain.handle('profile:load', () => readProfileFile())
+  ipcMain.handle('profile:clear', () => clearProfileFile())
 }
 
 const MIME = {
@@ -182,6 +197,7 @@ async function createWindow() {
       preload: join(__dirname, 'preload.cjs'),
       contextIsolation: true,
       nodeIntegration: false,
+      // Preload uses sync IPC for profile restore; sandbox is fine with that.
       sandbox: true,
     },
   })

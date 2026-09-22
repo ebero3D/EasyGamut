@@ -46,10 +46,8 @@ import {
   buildProfileCard,
   clearSettings,
   DEFAULT_SETTINGS,
-  isDesktopApp,
   loadSettings,
   loadStoredProfile,
-  loadStoredProfileAsync,
   MAX_MIX_LAYERS,
   MIN_MIX_LAYERS,
   profileCardToJson,
@@ -527,27 +525,12 @@ export default function App() {
     setStale(true)
   }, [])
 
-  // Restore last-loaded profile from desktop app files (or localStorage).
+  // Desktop: profile is loaded sync from userData before first paint.
+  // Browser: enable persistence after first paint so we do not overwrite
+  // with a blank write on mount.
   useEffect(() => {
-    let cancelled = false
-    void (async () => {
-      if (isDesktopApp()) {
-        const card = await loadStoredProfileAsync()
-        if (cancelled) return
-        if (card) {
-          applySettings(card.settings)
-          setProfileName(card.name)
-          setCorrectedFilaments(cloneFilaments(card.settings.filaments))
-        }
-      }
-      if (!cancelled) persistReady.current = true
-    })()
-    // Browser: enable persistence immediately (localStorage is sync).
-    if (!isDesktopApp()) persistReady.current = true
-    return () => {
-      cancelled = true
-    }
-  }, [applySettings])
+    persistReady.current = true
+  }, [])
 
   // Remember profile-related settings across sessions (last uploaded / edited).
   useEffect(() => {
@@ -1289,8 +1272,9 @@ export default function App() {
                     onChange={(e) => setProfileName(e.target.value)}
                   />
                   <p className="mt-1 text-xs text-[var(--color-fog)]">
-                    Uploads use the file name as the profile name. The last
-                    loaded profile is restored on next launch.
+                    Uploads use the file name as the profile name. On the
+                    desktop app, the last loaded profile is stored in local app
+                    data and restored on next launch.
                   </p>
                 </div>
               )}

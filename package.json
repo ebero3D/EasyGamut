@@ -1,7 +1,7 @@
 {
   "name": "chromasheet",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Turn photos into translucent CMYBW filament stacks for multi-color 3D printing",
   "author": "ChromaSheet",
   "type": "module",
@@ -69,7 +69,6 @@
         "AppImage"
       ],
       "category": "Graphics",
-      "desktopName": "ChromaSheet.desktop",
       "artifactName": "ChromaSheet-${version}-linux.${ext}"
     },
     "win": {

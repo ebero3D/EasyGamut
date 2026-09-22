@@ -64,17 +64,23 @@ export function isDesktopApp(): boolean {
 
 /**
  * Display name for an uploaded profile file.
- * Uses the file name (strips `.chromasheet.json` / `.json`) so versions are obvious.
+ * Uses the file name stem (drops `.chromasheet.json` / `.json`) so the
+ * Profile field matches the version you picked in the file picker.
  */
 export function profileNameFromFileName(fileName: string): string {
-  let name = fileName.trim()
+  let name =
+    fileName
+      .trim()
+      .split(/[/\\]/)
+      .pop()
+      ?.trim() || fileName.trim()
   const lower = name.toLowerCase()
   if (lower.endsWith('.chromasheet.json')) {
     name = name.slice(0, -'.chromasheet.json'.length)
   } else if (lower.endsWith('.json')) {
     name = name.slice(0, -'.json'.length)
   }
-  return name.trim() || fileName
+  return name.trim() || 'Uploaded profile'
 }
 
 function clamp(n: number, min: number, max: number) {
@@ -242,7 +248,7 @@ export function parseAppSettings(raw: unknown): AppSettings {
   }
 }
 
-export function loadStoredProfile(): SettingsProfileCard | null {
+function loadFromLocalStorage(): SettingsProfileCard | null {
   try {
     const raw = localStorage.getItem(PROFILE_STORAGE_KEY)
     if (!raw) {
@@ -266,6 +272,30 @@ export function loadStoredProfile(): SettingsProfileCard | null {
 }
 
 /**
+ * Last-loaded profile. On desktop, the userData file is the source of truth
+ * (sync IPC) so portable builds restore correctly even when localStorage
+ * does not survive relaunch.
+ */
+export function loadStoredProfile(): SettingsProfileCard | null {
+  const desktop = getDesktop()
+  if (desktop?.loadProfileSync) {
+    try {
+      const raw = desktop.loadProfileSync()
+      if (raw) {
+        const card = cardFromRaw(raw)
+        if (card) {
+          saveLocalProfile(card)
+          return card
+        }
+      }
+    } catch {
+      /* fall through to localStorage */
+    }
+  }
+  return loadFromLocalStorage()
+}
+
+/**
  * Prefer the desktop userData file when available; fall back to localStorage.
  * Call on app boot so the last loaded profile is restored.
  */
@@ -273,11 +303,12 @@ export async function loadStoredProfileAsync(): Promise<SettingsProfileCard | nu
   const desktop = getDesktop()
   if (desktop) {
     try {
-      const raw = await desktop.loadProfile()
+      const raw = desktop.loadProfileSync
+        ? desktop.loadProfileSync()
+        : await desktop.loadProfile()
       if (raw) {
         const card = cardFromRaw(raw)
         if (card) {
-          // Mirror into localStorage so sync paths stay consistent.
           saveLocalProfile(card)
           return card
         }
@@ -286,16 +317,24 @@ export async function loadStoredProfileAsync(): Promise<SettingsProfileCard | nu
       /* fall through */
     }
   }
-  return loadStoredProfile()
+  return loadFromLocalStorage()
 }
 
 /** Overwrite the app’s remembered profile (used after upload / apply). */
 export function saveStoredProfile(card: SettingsProfileCard): void {
   saveLocalProfile(card)
   const desktop = getDesktop()
-  if (desktop) {
-    void desktop.saveProfile(profileCardToJson(card))
+  if (!desktop) return
+  const json = profileCardToJson(card)
+  try {
+    if (desktop.saveProfileSync) {
+      desktop.saveProfileSync(json)
+      return
+    }
+  } catch {
+    /* try async */
   }
+  void desktop.saveProfile(json)
 }
 
 export function loadSettings(): AppSettings {
@@ -328,7 +367,14 @@ export function profileCardToJson(card: SettingsProfileCard): string {
 }
 
 export function profileFileName(card: SettingsProfileCard): string {
-  const safe = card.name
+  let base = card.name.trim()
+  const lower = base.toLowerCase()
+  if (lower.endsWith('.chromasheet.json')) {
+    base = base.slice(0, -'.chromasheet.json'.length)
+  } else if (lower.endsWith('.json')) {
+    base = base.slice(0, -'.json'.length)
+  }
+  const safe = base
     .replace(/[^\w\-]+/g, '-')
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
@@ -393,7 +439,14 @@ export function clearSettings(): void {
     /* ignore */
   }
   const desktop = getDesktop()
-  if (desktop) {
-    void desktop.clearProfile()
+  if (!desktop) return
+  try {
+    if (desktop.clearProfileSync) {
+      desktop.clearProfileSync()
+      return
+    }
+  } catch {
+    /* try async */
   }
+  void desktop.clearProfile()
 }
