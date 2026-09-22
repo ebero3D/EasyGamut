@@ -85,7 +85,7 @@ export function ProfileCreateDialog({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        className="flex max-h-[min(92dvh,720px)] w-full max-w-lg flex-col overflow-hidden rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] shadow-2xl"
+        className="flex max-h-[min(92dvh,780px)] w-full max-w-md flex-col overflow-hidden rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] shadow-2xl"
       >
         <div className="flex items-start justify-between gap-3 border-b border-[var(--color-slate-line)] px-4 py-3">
           <div>

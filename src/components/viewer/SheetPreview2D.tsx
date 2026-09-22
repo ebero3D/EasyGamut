@@ -2,8 +2,8 @@ import { useEffect, useMemo, useRef } from 'react'
 import type { FilamentId, FilamentProfile, Rgb } from '@/lib/color/filaments'
 import { filamentDisplayColor } from '@/lib/color/filaments'
 import type { CellSolveResult } from '@/lib/color/stackSolver'
-import { roundedBorderMask } from '@/lib/geometry/sheet'
-import { gridToImageData, type ImageGrid } from '@/lib/image/loadImage'
+import { buildSheetFrameLayout } from '@/lib/geometry/sheet'
+import { type ImageGrid } from '@/lib/image/loadImage'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
 import { Button } from '@/components/ui/button'
@@ -30,15 +30,15 @@ interface SheetPreview2DProps {
 }
 
 function filamentAtLayer(
-  cell: CellSolveResult,
+  cell: CellSolveResult | undefined,
   z: number,
   mixLayers: number,
-  isBorder: boolean,
-): FilamentId {
-  if (isBorder) return 'black'
+  role: 'empty' | 'border' | 'content',
+): FilamentId | null {
+  if (role === 'empty') return null
+  if (role === 'border') return 'black'
   if (z >= mixLayers) return 'white'
-  const id = cell.stack[z]
-  // Stale solves can be shorter than the current mix depth — fall back safely.
+  const id = cell?.stack[z]
   if (
     id === 'cyan' ||
     id === 'magenta' ||
@@ -70,9 +70,9 @@ export function SheetPreview2D({
   const canvasRef = useRef<HTMLCanvasElement>(null)
   const totalLayers = mixLayers + whiteBackingLayers
 
-  const border = useMemo(() => {
+  const frame = useMemo(() => {
     if (!grid) return null
-    return roundedBorderMask(
+    return buildSheetFrameLayout(
       grid.width,
       grid.height,
       grid.cellMm,
@@ -103,31 +103,69 @@ export function SheetPreview2D({
 
   useEffect(() => {
     const canvas = canvasRef.current
-    if (!canvas || !grid) return
+    if (!canvas || !grid || !frame) return
     const ctx = canvas.getContext('2d')
     if (!ctx) return
 
-    canvas.width = grid.width
-    canvas.height = grid.height
+    const { outerWidth, outerHeight, pad, roles } = frame
+    canvas.width = outerWidth
+    canvas.height = outerHeight
+    const img = ctx.createImageData(outerWidth, outerHeight)
+    const data = img.data
     const expectedLen = grid.width * grid.height
-
-    if (mode === 'expected') {
-      if (!predicted || predicted.length !== expectedLen) return
-      // Exact per-cell predictions — same colors the printed stacks produce.
-      ctx.putImageData(gridToImageData(grid, predicted), 0, 0)
-      return
-    }
-
-    if (!cells || cells.length !== expectedLen || !border) return
     const z = Math.min(Math.max(0, layerIndex), totalLayers - 1)
-    const colors: Rgb[] = new Array(expectedLen)
-    for (let i = 0; i < cells.length; i++) {
-      const id = filamentAtLayer(cells[i], z, mixLayers, border[i])
-      colors[i] = filaments[id].rgb
+
+    for (let oy = 0; oy < outerHeight; oy++) {
+      for (let ox = 0; ox < outerWidth; ox++) {
+        const oi = oy * outerWidth + ox
+        const role = roles[oi]
+        const px = oi * 4
+        if (role === 'empty') {
+          // Checker so cut corners read as “not printed”
+          const c = ((ox >> 1) + (oy >> 1)) & 1 ? 28 : 18
+          data[px] = c
+          data[px + 1] = c
+          data[px + 2] = c + 4
+          data[px + 3] = 255
+          continue
+        }
+
+        let rgb: Rgb
+        if (role === 'border') {
+          rgb = filaments.black.rgb
+        } else if (mode === 'expected') {
+          if (!predicted || predicted.length !== expectedLen) {
+            rgb = { r: 40, g: 40, b: 48 }
+          } else {
+            const cx = ox - pad
+            const cy = oy - pad
+            rgb = predicted[cy * grid.width + cx]
+          }
+        } else {
+          if (!cells || cells.length !== expectedLen) {
+            rgb = { r: 40, g: 40, b: 48 }
+          } else {
+            const cx = ox - pad
+            const cy = oy - pad
+            const id = filamentAtLayer(
+              cells[cy * grid.width + cx],
+              z,
+              mixLayers,
+              role,
+            )
+            rgb = id ? filaments[id].rgb : { r: 40, g: 40, b: 48 }
+          }
+        }
+        data[px] = rgb.r
+        data[px + 1] = rgb.g
+        data[px + 2] = rgb.b
+        data[px + 3] = 255
+      }
     }
-    ctx.putImageData(gridToImageData(grid, colors), 0, 0)
+    ctx.putImageData(img, 0, 0)
   }, [
     grid,
+    frame,
     cells,
     predicted,
     filaments,
@@ -135,22 +173,42 @@ export function SheetPreview2D({
     layerIndex,
     mixLayers,
     totalLayers,
-    border,
   ])
 
   const active = layerMeta[Math.min(layerIndex, layerMeta.length - 1)]
   const layerFilamentHint = useMemo(() => {
-    if (mode !== 'layers' || !cells?.length || !border) return null
+    if (mode !== 'layers' || !cells?.length || !frame || !grid) return null
     const z = Math.min(Math.max(0, layerIndex), totalLayers - 1)
     const counts = new Map<FilamentId, number>()
-    for (let i = 0; i < cells.length; i++) {
-      const id = filamentAtLayer(cells[i], z, mixLayers, border[i])
+    let solid = 0
+    for (let i = 0; i < frame.roles.length; i++) {
+      const role = frame.roles[i]
+      if (role === 'empty') continue
+      const ox = i % frame.outerWidth
+      const oy = Math.floor(i / frame.outerWidth)
+      let cell: CellSolveResult | undefined
+      if (role === 'content') {
+        const cx = ox - frame.pad
+        const cy = oy - frame.pad
+        cell = cells[cy * grid.width + cx]
+      }
+      const id = filamentAtLayer(cell, z, mixLayers, role)
+      if (!id) continue
+      solid++
       counts.set(id, (counts.get(id) ?? 0) + 1)
     }
+    if (!solid) return null
     return [...counts.entries()]
       .sort((a, b) => b[1] - a[1])
-      .map(([id, n]) => ({ id, n, pct: Math.round((n / cells.length) * 100) }))
-  }, [mode, cells, border, layerIndex, totalLayers, mixLayers])
+      .map(([id, n]) => ({
+        id,
+        n,
+        pct: Math.round((n / solid) * 100),
+      }))
+  }, [mode, cells, frame, grid, layerIndex, totalLayers, mixLayers])
+
+  const aspectW = frame?.outerWidth ?? grid?.width ?? 1
+  const aspectH = frame?.outerHeight ?? grid?.height ?? 1
 
   return (
     <div className={cn('flex h-full flex-col', className)}>
@@ -179,7 +237,7 @@ export function SheetPreview2D({
           <p className="ml-auto text-xs text-[var(--color-fog)]">
             {calibrationHint
               ? 'Calibration preview — stacks fixed, corrected colors live'
-              : 'CMYBW mix only — white backing layers not shown'}
+              : 'CMYBW mix + outward frame — white backing not shown'}
           </p>
         )}
       </div>
@@ -194,15 +252,15 @@ export function SheetPreview2D({
             <div
               className="relative"
               style={
-                grid.width <= grid.height
+                aspectW <= aspectH
                   ? {
-                      aspectRatio: `${grid.width} / ${grid.height}`,
+                      aspectRatio: `${aspectW} / ${aspectH}`,
                       height: '100%',
                       width: 'auto',
                       maxWidth: '100%',
                     }
                   : {
-                      aspectRatio: `${grid.width} / ${grid.height}`,
+                      aspectRatio: `${aspectW} / ${aspectH}`,
                       width: '100%',
                       height: 'auto',
                       maxHeight: '100%',

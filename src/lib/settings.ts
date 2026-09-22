@@ -44,8 +44,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   layerHeightMm: 0.12,
   mixLayers: DEFAULT_MIX_LAYERS,
   whiteBackingLayers: 2,
-  borderWidthMm: 1.2,
-  borderRadiusMm: 3,
+  /** Outward frame thickness beyond the photo edges. */
+  borderWidthMm: 3,
+  /** Outer corner radius cut into the frame silhouette. */
+  borderRadiusMm: 2,
 }
 
 const STORAGE_KEY = 'chromasheet.settings.v3'
@@ -243,8 +245,8 @@ export function parseAppSettings(raw: unknown): AppSettings {
       1,
       4,
     ),
-    borderWidthMm: clamp(Number(parsed.borderWidthMm ?? 1.2), 0.4, 8),
-    borderRadiusMm: clamp(Number(parsed.borderRadiusMm ?? 3), 0, 40),
+    borderWidthMm: clamp(Number(parsed.borderWidthMm ?? 3), 0, 12),
+    borderRadiusMm: clamp(Number(parsed.borderRadiusMm ?? 2), 0, 40),
   }
 }
 

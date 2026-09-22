@@ -97,7 +97,9 @@ export default function App() {
   const [widthMm, setWidthMm] = useState(80)
   const [layerHeightMm, setLayerHeightMm] = useState(boot.layerHeightMm)
   const [mixLayers, setMixLayers] = useState(boot.mixLayers)
-  const [whiteBackingLayers] = useState(boot.whiteBackingLayers)
+  const [whiteBackingLayers, setWhiteBackingLayers] = useState(
+    boot.whiteBackingLayers,
+  )
   const [borderWidthMm, setBorderWidthMm] = useState(boot.borderWidthMm)
   const [borderRadiusMm, setBorderRadiusMm] = useState(boot.borderRadiusMm)
   const [settingsNote, setSettingsNote] = useState<string | null>(() => {
@@ -367,6 +369,33 @@ export default function App() {
     return onUpload(file)
   }, [onUpload])
 
+  const flipSourceHorizontal = useCallback(async () => {
+    if (!sourceImg) return
+    try {
+      const canvas = document.createElement('canvas')
+      canvas.width = sourceImg.naturalWidth
+      canvas.height = sourceImg.naturalHeight
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('Could not flip image.')
+      ctx.translate(canvas.width, 0)
+      ctx.scale(-1, 1)
+      ctx.drawImage(sourceImg, 0, 0)
+      const blob = await new Promise<Blob | null>((resolve) =>
+        canvas.toBlob(resolve, 'image/png'),
+      )
+      if (!blob) throw new Error('Could not flip image.')
+      const base = (fileName ?? 'image').replace(/\.[^.]+$/, '')
+      const file = new File([blob], `${base}-flipped.png`, {
+        type: 'image/png',
+      })
+      await onUpload(file)
+      setSettingsNote('Photo flipped horizontally — recalculate when ready.')
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Could not flip image.')
+      setStatus('error')
+    }
+  }, [sourceImg, fileName, onUpload])
+
   const enterCalibrationMode = useCallback(async () => {
     if (!hasActiveProfile) {
       setSettingsNote('Load or create a profile before recalibrating.')
@@ -547,6 +576,7 @@ export default function App() {
     setPixelSizeMm(s.pixelSizeMm)
     setLayerHeightMm(s.layerHeightMm)
     setMixLayers(s.mixLayers)
+    setWhiteBackingLayers(s.whiteBackingLayers)
     setBorderWidthMm(s.borderWidthMm)
     setBorderRadiusMm(s.borderRadiusMm)
     setStale(true)
@@ -1421,13 +1451,33 @@ export default function App() {
                     backing = {totalLayers} total.
                   </p>
                 </div>
+                <div>
+                  <Label htmlFor="whiteBack">White backing layers</Label>
+                  <DeferredNumberInput
+                    id="whiteBack"
+                    min={1}
+                    max={4}
+                    step={1}
+                    decimals={0}
+                    value={whiteBackingLayers}
+                    onCommit={(v) =>
+                      setWhiteBackingLayers(
+                        Math.min(4, Math.max(1, Math.round(v))),
+                      )
+                    }
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Opaque white stack on top of the color mix (not in Expected
+                    preview).
+                  </p>
+                </div>
                 <div className="grid grid-cols-2 gap-2">
                   <div>
-                    <Label htmlFor="borderW">Border mm</Label>
+                    <Label htmlFor="borderW">Frame border mm</Label>
                     <DeferredNumberInput
                       id="borderW"
-                      min={0.4}
-                      max={8}
+                      min={0}
+                      max={12}
                       step={0.1}
                       decimals={2}
                       value={borderWidthMm}
@@ -1435,7 +1485,7 @@ export default function App() {
                     />
                   </div>
                   <div>
-                    <Label htmlFor="borderR">Corner radius</Label>
+                    <Label htmlFor="borderR">Corner radius mm</Label>
                     <DeferredNumberInput
                       id="borderR"
                       min={0}
@@ -1446,6 +1496,32 @@ export default function App() {
                       onCommit={setBorderRadiusMm}
                     />
                   </div>
+                </div>
+                <p className="text-[10px] leading-relaxed text-[var(--color-fog)]">
+                  Border extrudes outward from the photo edges (black frame).
+                  Corner radius rounds the outer silhouette — cutting into the
+                  frame, not the photo. Defaults 3 mm frame / 2 mm radius.
+                </p>
+                <div className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)]/50 px-2 py-1.5 text-[10px] text-[var(--color-mist)]">
+                  Framed print ≈{' '}
+                  {(widthMm + 2 * borderWidthMm).toFixed(1)} ×{' '}
+                  {(heightMm + 2 * borderWidthMm).toFixed(1)} mm (photo + frame)
+                </div>
+                <div>
+                  <Label className="mb-1.5 block">Photo tools</Label>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
+                    disabled={!sourceImg || calibrationMode || !hasActiveProfile}
+                    onClick={() => void flipSourceHorizontal()}
+                  >
+                    Flip horizontal
+                  </Button>
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Useful for window art viewed from the reverse side.
+                  </p>
                 </div>
               </div>
             </section>

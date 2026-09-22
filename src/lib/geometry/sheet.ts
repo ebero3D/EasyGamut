@@ -28,6 +28,27 @@ export interface SheetBuildInput {
   borderRadiusMm: number
 }
 
+/** Per-cell role on the expanded (image + outward frame) grid. */
+export type CellRole = 'empty' | 'border' | 'content'
+
+export interface SheetFrameLayout {
+  /** Image grid size (content only). */
+  contentWidth: number
+  contentHeight: number
+  /** Expanded outer grid including outward border pad. */
+  outerWidth: number
+  outerHeight: number
+  /** Cells of padding on each side (ceil of borderWidth / cellMm). */
+  pad: number
+  cellMm: number
+  borderWidthMm: number
+  borderRadiusMm: number
+  /** Role for each outer cell, row-major outerWidth * outerHeight. */
+  roles: CellRole[]
+  outerWidthMm: number
+  outerHeightMm: number
+}
+
 function appendBox(
   positions: number[],
   indices: number[],
@@ -65,54 +86,100 @@ function appendBox(
   }
 }
 
-export function roundedBorderMask(
-  width: number,
-  height: number,
+/** Point-in-rounded-rect test for a filled rounded rectangle [0,w]×[0,h]. */
+export function pointInRoundedRect(
+  px: number,
+  py: number,
+  w: number,
+  h: number,
+  radius: number,
+): boolean {
+  if (px < 0 || py < 0 || px > w || py > h) return false
+  const r = Math.min(Math.max(0, radius), w / 2, h / 2)
+  if (r <= 0) return true
+  const inX = px >= r && px <= w - r
+  const inY = py >= r && py <= h - r
+  if (inX || inY) return true
+  const cx = px < r ? r : w - r
+  const cy = py < r ? r : h - r
+  return (px - cx) * (px - cx) + (py - cy) * (py - cy) <= r * r
+}
+
+/**
+ * Build an expanded frame layout: border extrudes outward from the picture,
+ * then outer corners are radially cut so the model silhouette is soft.
+ */
+export function buildSheetFrameLayout(
+  contentWidth: number,
+  contentHeight: number,
   cellMm: number,
   borderWidthMm: number,
   borderRadiusMm: number,
-): boolean[] {
-  const mask = new Array(width * height).fill(false)
-  const bw = borderWidthMm
+): SheetFrameLayout {
+  const bw = Math.max(0, borderWidthMm)
+  const pad = bw <= 0 ? 0 : Math.max(1, Math.ceil(bw / cellMm - 1e-9))
+  const outerWidth = contentWidth + 2 * pad
+  const outerHeight = contentHeight + 2 * pad
+  const outerWidthMm = outerWidth * cellMm
+  const outerHeightMm = outerHeight * cellMm
   const br = Math.max(0, borderRadiusMm)
-  const totalW = width * cellMm
-  const totalH = height * cellMm
 
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
+  const roles: CellRole[] = new Array(outerWidth * outerHeight)
+  for (let y = 0; y < outerHeight; y++) {
+    for (let x = 0; x < outerWidth; x++) {
       const cx = (x + 0.5) * cellMm
       const cy = (y + 0.5) * cellMm
-      const distLeft = cx
-      const distRight = totalW - cx
-      const distBottom = cy
-      const distTop = totalH - cy
-      const distEdge = Math.min(distLeft, distRight, distBottom, distTop)
-
-      let inBorder = distEdge < bw
-
-      if (br > 0) {
-        const nearLeft = cx < br
-        const nearRight = cx > totalW - br
-        const nearBottom = cy < br
-        const nearTop = cy > totalH - br
-        if ((nearLeft || nearRight) && (nearBottom || nearTop)) {
-          const ox = nearLeft ? br : totalW - br
-          const oy = nearBottom ? br : totalH - br
-          const d = Math.hypot(cx - ox, cy - oy)
-          if (d > br - bw && d <= br + cellMm * 0.5) {
-            inBorder = true
-          } else if (d > br) {
-            inBorder = true
-          } else if (d < br - bw) {
-            inBorder = false
-          }
-        }
+      const inOuter = pointInRoundedRect(
+        cx,
+        cy,
+        outerWidthMm,
+        outerHeightMm,
+        br,
+      )
+      if (!inOuter) {
+        roles[y * outerWidth + x] = 'empty'
+        continue
       }
-
-      mask[y * width + x] = inBorder
+      const inContent =
+        x >= pad &&
+        x < pad + contentWidth &&
+        y >= pad &&
+        y < pad + contentHeight
+      roles[y * outerWidth + x] = inContent ? 'content' : 'border'
     }
   }
-  return mask
+
+  return {
+    contentWidth,
+    contentHeight,
+    outerWidth,
+    outerHeight,
+    pad,
+    cellMm,
+    borderWidthMm: bw,
+    borderRadiusMm: br,
+    roles,
+    outerWidthMm,
+    outerHeightMm,
+  }
+}
+
+/**
+ * @deprecated Prefer buildSheetFrameLayout — kept for callers that only need
+ * a content-sized boolean border mask (legacy inset behavior removed).
+ * Returns true for outer-frame border cells mapped… Not used for new builds.
+ *
+ * Compatibility shim: returns a content-sized mask that is always false
+ * (border no longer eats into the picture). Preview/mesh use the frame layout.
+ */
+export function roundedBorderMask(
+  width: number,
+  height: number,
+  _cellMm: number,
+  _borderWidthMm: number,
+  _borderRadiusMm: number,
+): boolean[] {
+  return new Array(width * height).fill(false)
 }
 
 const FIL_INDEX: Record<FilamentId, number> = {
@@ -123,11 +190,14 @@ const FIL_INDEX: Record<FilamentId, number> = {
   white: 4,
 }
 const INDEX_FIL: FilamentId[] = ['cyan', 'magenta', 'yellow', 'black', 'white']
+const EMPTY = 255
 
 /**
  * Greedy-mesh the sheet: merge runs in X, then Y, then Z so large flat
  * regions become a handful of boxes instead of one box per cell.
  * That keeps 3MF XML under JavaScript string / memory limits.
+ *
+ * Frame: border extrudes outward from the photo; outer corners are rounded.
  */
 export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   const {
@@ -144,6 +214,14 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
 
   const totalLayers = mixLayers + whiteBackingLayers
   const layerH = totalThicknessMm / totalLayers
+  const frame = buildSheetFrameLayout(
+    width,
+    height,
+    cellMm,
+    borderWidthMm,
+    borderRadiusMm,
+  )
+  const { outerWidth, outerHeight, pad, roles } = frame
 
   const buckets: Record<FilamentId, { positions: number[]; indices: number[] }> =
     {
@@ -154,31 +232,33 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
       white: { positions: [], indices: [] },
     }
 
-  const border = roundedBorderMask(
-    width,
-    height,
-    cellMm,
-    borderWidthMm,
-    borderRadiusMm,
-  )
-
   const isFilamentId = (id: unknown): id is FilamentId =>
     typeof id === 'string' && id in buckets
 
-  const volume = new Uint8Array(width * height * totalLayers)
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const idx = y * width + x
-      const stack = cells[idx]?.stack
+  const volume = new Uint8Array(outerWidth * outerHeight * totalLayers)
+  volume.fill(EMPTY)
+
+  for (let y = 0; y < outerHeight; y++) {
+    for (let x = 0; x < outerWidth; x++) {
+      const role = roles[y * outerWidth + x]
+      if (role === 'empty') continue
+
+      let stack: CellSolveResult['stack'] | undefined
+      if (role === 'content') {
+        const cx = x - pad
+        const cy = y - pad
+        stack = cells[cy * width + cx]?.stack
+      }
+
       for (let z = 0; z < totalLayers; z++) {
         let fil: FilamentId
-        if (border[idx]) fil = 'black'
+        if (role === 'border') fil = 'black'
         else if (z >= mixLayers) fil = 'white'
         else {
           const fromStack = stack?.[z]
           fil = isFilamentId(fromStack) ? fromStack : 'white'
         }
-        volume[(z * height + y) * width + x] = FIL_INDEX[fil]
+        volume[(z * outerHeight + y) * outerWidth + x] = FIL_INDEX[fil]
       }
     }
   }
@@ -186,40 +266,42 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   const visited = new Uint8Array(volume.length)
 
   const at = (x: number, y: number, z: number) =>
-    volume[(z * height + y) * width + x]
+    volume[(z * outerHeight + y) * outerWidth + x]
   const seen = (x: number, y: number, z: number) =>
-    visited[(z * height + y) * width + x] !== 0
+    visited[(z * outerHeight + y) * outerWidth + x] !== 0
   const mark = (x: number, y: number, z: number) => {
-    visited[(z * height + y) * width + x] = 1
+    visited[(z * outerHeight + y) * outerWidth + x] = 1
   }
 
   for (let z = 0; z < totalLayers; z++) {
-    for (let y = 0; y < height; y++) {
-      for (let x = 0; x < width; x++) {
+    for (let y = 0; y < outerHeight; y++) {
+      for (let x = 0; x < outerWidth; x++) {
         if (seen(x, y, z)) continue
         const filIdx = at(x, y, z)
+        if (filIdx === EMPTY) continue
         const fil = INDEX_FIL[filIdx]
         const bucket = buckets[fil]
         if (!bucket) continue
 
-        // Grow +Z
         let zEnd = z + 1
-        while (zEnd < totalLayers && at(x, y, zEnd) === filIdx && !seen(x, y, zEnd)) {
+        while (
+          zEnd < totalLayers &&
+          at(x, y, zEnd) === filIdx &&
+          !seen(x, y, zEnd)
+        ) {
           zEnd++
         }
 
-        // Grow +X while the full Z slab matches
         let xEnd = x + 1
-        growX: while (xEnd < width) {
+        growX: while (xEnd < outerWidth) {
           for (let zz = z; zz < zEnd; zz++) {
             if (at(xEnd, y, zz) !== filIdx || seen(xEnd, y, zz)) break growX
           }
           xEnd++
         }
 
-        // Grow +Y while the full XZ slab matches
         let yEnd = y + 1
-        growY: while (yEnd < height) {
+        growY: while (yEnd < outerHeight) {
           for (let xx = x; xx < xEnd; xx++) {
             for (let zz = z; zz < zEnd; zz++) {
               if (at(xx, yEnd, zz) !== filIdx || seen(xx, yEnd, zz)) break growY
@@ -259,8 +341,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   }
 
   // Emit White→Black→Yellow→Magenta→Cyan so PrusaSlicer / similar assign
-  // extruders in the order operators typically load those spools (avoids
-  // manually reversing after import).
+  // extruders in the order operators typically load those spools.
   const meshes: TriMesh[] = []
   for (const id of [...FILAMENT_IDS].reverse()) {
     const b = buckets[id]
@@ -285,7 +366,8 @@ export const TEMPLATES: TemplateInfo[] = [
   {
     id: 'thin-sheet',
     label: 'Thin sheet',
-    description: 'Solid multicolor panel with white backing and black border.',
+    description:
+      'Solid multicolor panel with white backing and outward black frame.',
   },
   {
     id: 'needlepoint',

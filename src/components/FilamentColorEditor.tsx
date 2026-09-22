@@ -1,4 +1,5 @@
 import { Label } from '@/components/ui/label'
+import { ColorPicker } from '@/components/ui/color-picker'
 import { LiveNumberInput } from '@/components/ui/live-number-input'
 import {
   FILAMENT_IDS,
@@ -26,8 +27,8 @@ export function FilamentColorEditor({
   const f = filaments[editingId]
 
   return (
-    <div>
-      <div className="mb-2">
+    <div className="space-y-3">
+      <div>
         <Label htmlFor={`${idPrefix}-pick`}>Filament</Label>
         <div className="relative mt-1">
           <select
@@ -48,41 +49,27 @@ export function FilamentColorEditor({
           />
         </div>
       </div>
-      <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
-        <div className="grid grid-cols-3 gap-2">
-          {(['r', 'g', 'b'] as const).map((ch) => (
-            <div key={ch}>
-              <Label>{ch.toUpperCase()}</Label>
-              <LiveNumberInput
-                min={0}
-                max={255}
-                step={1}
-                decimals={0}
-                value={f.rgb[ch]}
-                onValueChange={(v) =>
-                  onUpdate(editingId, { rgb: { ...f.rgb, [ch]: v } })
-                }
-              />
-            </div>
-          ))}
-        </div>
-        <div className="mt-2">
-          <Label htmlFor={`${idPrefix}-tx-${editingId}`}>Transmission</Label>
-          <LiveNumberInput
-            id={`${idPrefix}-tx-${editingId}`}
-            min={0.01}
-            max={0.99}
-            step={0.01}
-            decimals={2}
-            value={f.transmission}
-            onValueChange={(v) =>
-              onUpdate(editingId, { transmission: v })
-            }
-          />
-          <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-            0.01 = nearly opaque · 0.99 = nearly clear
-          </p>
-        </div>
+
+      <ColorPicker
+        idPrefix={`${idPrefix}-rgb`}
+        value={f.rgb}
+        onChange={(rgb) => onUpdate(editingId, { rgb })}
+      />
+
+      <div>
+        <Label htmlFor={`${idPrefix}-tx-${editingId}`}>Transmission</Label>
+        <LiveNumberInput
+          id={`${idPrefix}-tx-${editingId}`}
+          min={0.01}
+          max={0.99}
+          step={0.01}
+          decimals={2}
+          value={f.transmission}
+          onValueChange={(v) => onUpdate(editingId, { transmission: v })}
+        />
+        <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+          0.01 = nearly opaque · 0.99 = nearly clear
+        </p>
       </div>
     </div>
   )
