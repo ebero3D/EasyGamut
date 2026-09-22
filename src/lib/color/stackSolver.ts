@@ -121,26 +121,117 @@ function labDist(
   return Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2])
 }
 
+function labHueDeg(a: number, b: number): number {
+  return (Math.atan2(b, a) * 180) / Math.PI
+}
+
+/**
+ * Rank palette entries for a target. Pure Lab ΔE is the base, then:
+ * - Warm / skin hues (orange–yellow): penalize cyan and M>Y so high layer
+ *   counts don’t settle on C+M pinks that read as magenta blotches.
+ * - Near-neutrals: prefer less CMY ink so whites don’t dither full CMY speckles.
+ * - Mild hue + a* overshoot terms keep neighbors from swinging toward magenta.
+ */
+function scoreEntry(
+  targetLab: [number, number, number],
+  entry: PaletteEntry,
+  layers: number,
+): { d: number; score: number } {
+  const d = labDist(entry.lab, targetLab)
+  const [tL, tA, tB] = targetLab
+  const [, eA, eB] = entry.lab
+  const chroma = Math.hypot(tA, tB)
+  const th = labHueDeg(tA, tB)
+  const eh = labHueDeg(eA, eB)
+  let dh = Math.abs(eh - th)
+  if (dh > 180) dh = 360 - dh
+
+  const aOver = Math.max(0, eA - tA)
+  const c = entry.counts
+  const ink = c.cyan + c.magenta + c.yellow
+
+  // Skin / orange / warm yellow locus in Lab hue.
+  const warm = chroma > 6 && th > 18 && th < 78
+  const cyanPen = warm ? c.cyan * (2.0 + layers * 0.08) : 0
+  const myPen =
+    warm && c.magenta > c.yellow ? (c.magenta - c.yellow) * 1.25 : 0
+
+  // Low-chroma targets: chromatic ink is a worse match visually than a
+  // slightly off grey/white, especially as layer counts rise.
+  const neutPen =
+    chroma < 5 ? ink * 2.4 : chroma < 9 ? ink * 0.85 : 0
+
+  // Hue term weak near neutral (hue is unstable).
+  const huePen = chroma < 6 ? 0 : dh * 0.28
+
+  const score = d + huePen + aOver * 0.22 + cyanPen + myPen + neutPen
+  void tL
+  return { d, score }
+}
+
 function findBestTwo(
   targetLab: [number, number, number],
   palette: PaletteEntry[],
+  layers: number,
 ): { best: PaletteEntry; second: PaletteEntry; dBest: number; dSecond: number } {
   let best: PaletteEntry = palette[0]
   let second: PaletteEntry = palette[0]
+  let sBest = Infinity
+  let sSecond = Infinity
   let dBest = Infinity
   let dSecond = Infinity
+  let labBest: PaletteEntry = palette[0]
+  let labBestD = Infinity
   for (const entry of palette) {
-    const s = labDist(entry.lab, targetLab)
-    if (s < dBest) {
+    const { d, score } = scoreEntry(targetLab, entry, layers)
+    if (d < labBestD) {
+      labBestD = d
+      labBest = entry
+    }
+    if (score < sBest) {
+      sSecond = sBest
       dSecond = dBest
       second = best
-      dBest = s
+      sBest = score
+      dBest = d
       best = entry
-    } else if (s < dSecond) {
-      dSecond = s
+    } else if (score < sSecond) {
+      sSecond = score
+      dSecond = d
       second = entry
     }
   }
+  // #region agent log
+  if (
+    layers >= 10 &&
+    labBest !== best &&
+    labBest.counts.cyan > best.counts.cyan &&
+    Math.random() < 0.002
+  ) {
+    fetch('http://127.0.0.1:7387/ingest/a0139c57-d0b5-4e7b-bcfc-ddce40a08a3b', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-Debug-Session-Id': 'acb2c3',
+      },
+      body: JSON.stringify({
+        sessionId: 'acb2c3',
+        runId: 'post-fix',
+        hypothesisId: 'H3',
+        location: 'stackSolver.ts:findBestTwo',
+        message: 'warm scorer rejected higher-cyan Lab best',
+        data: {
+          layers,
+          labBest: labBest.counts,
+          scoredBest: best.counts,
+          labBestD,
+          scoredD: dBest,
+        },
+        timestamp: Date.now(),
+      }),
+    }).catch(() => {})
+  }
+  // #endregion
   return { best, second, dBest, dSecond }
 }
 
@@ -212,7 +303,7 @@ function entryToResult(
 export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   const layers = opts.mixLayers
   const palette = buildPalette(layers, opts.filaments)
-  const { best } = findBestTwo(rgbToLab(target), palette)
+  const { best } = findBestTwo(rgbToLab(target), palette, layers)
   return entryToResult(target, best, opts.filaments, opts.firstLayer)
 }
 
@@ -255,7 +346,7 @@ export function solveGrid(
           error: hit.error,
         }
       } else {
-        const { best } = findBestTwo(rgbToLab(target), palette)
+        const { best } = findBestTwo(rgbToLab(target), palette, layers)
         const result = entryToResult(
           target,
           best,
@@ -286,7 +377,11 @@ export function solveGrid(
         tA + errA[i] * strength,
         tB + errB[i] * strength,
       ]
-      const { best, second, dBest, dSecond } = findBestTwo(adjLab, palette)
+      const { best, second, dBest, dSecond } = findBestTwo(
+        adjLab,
+        palette,
+        layers,
+      )
 
       // Continuity: when best/second are close to the target, prefer the one
       // nearer the left (or above) neighbor so M+C↔M+Y axis swaps don't paint
