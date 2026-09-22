@@ -69,6 +69,7 @@
         "AppImage"
       ],
       "category": "Graphics",
+      "desktopName": "ChromaSheet.desktop",
       "artifactName": "ChromaSheet-${version}-linux.${ext}"
     },
     "win": {

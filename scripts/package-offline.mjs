@@ -1,5 +1,6 @@
 /**
- * Build production assets and zip portable Windows + Mac packages.
+ * Build production assets and zip portable Windows + Mac *browser* packages.
+ * For the desktop app window (no browser chrome), use: npm run package:desktop
  *
  * Usage: npm run package
  * Output under release/:
