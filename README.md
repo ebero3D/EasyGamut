@@ -12,11 +12,13 @@ Images are processed **on your computer** — they are not uploaded to a server.
 
 Download the build for your computer and double-click it. ChromaSheet opens in its **own app window** (no browser tabs or address bar).
 
+Current release: **v0.1.3** — Windows, Mac, and Linux desktop builds share this same version number.
+
 | System | File |
 |--------|------|
-| Windows | `ChromaSheet-*-windows-portable.exe` |
-| Mac | `ChromaSheet-*-mac.zip` → open `ChromaSheet.app` |
-| Linux | `ChromaSheet-*-linux.AppImage` |
+| Windows | `ChromaSheet-0.1.3-windows-portable.exe` |
+| Mac | `ChromaSheet-0.1.3-mac.zip` → open `ChromaSheet.app` |
+| Linux | `ChromaSheet-0.1.3-linux.AppImage` |
 
 1. Upload a photo (or use the calibration wheel).
 2. Adjust size / settings, press **Calculate**, then **Download 3MF**.
