@@ -1,4 +1,4 @@
-import type { FilamentId } from '../color/filaments'
+import { FILAMENT_IDS, type FilamentId } from '../color/filaments'
 import type { CellSolveResult } from '../color/stackSolver'
 
 export interface Vec3 {
@@ -258,10 +258,13 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     white: 'White',
   }
 
+  // Emit White→Black→Yellow→Magenta→Cyan so PrusaSlicer / similar assign
+  // extruders in the order operators typically load those spools (avoids
+  // manually reversing after import).
   const meshes: TriMesh[] = []
-  for (const id of Object.keys(buckets) as FilamentId[]) {
+  for (const id of [...FILAMENT_IDS].reverse()) {
     const b = buckets[id]
-    if (b.positions.length === 0) continue
+    if (!b || b.positions.length === 0) continue
     meshes.push({
       name: nameMap[id],
       filament: id,

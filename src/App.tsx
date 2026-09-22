@@ -941,7 +941,8 @@ export default function App() {
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
             <Label className="mb-2 block">Download for your slicer</Label>
             <p className="mb-2 text-xs text-[var(--color-fog)]">
-              Objects are named Cyan, Magenta, Yellow, Black, and White.
+              Objects are named White, Black, Yellow, Magenta, and Cyan
+              (that order matches typical slicer extruder assignment).
             </p>
             <Button
               className="w-full"
