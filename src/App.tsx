@@ -714,7 +714,7 @@ export default function App() {
           <div className="absolute -left-20 top-0 h-28 w-28 rounded-full bg-[var(--color-signal)] blur-3xl" />
           <div className="absolute right-10 top-4 h-24 w-24 rounded-full bg-[var(--color-magenta-filament)] blur-3xl" />
         </div>
-        <div className="relative mx-auto flex max-w-[1400px] flex-col gap-2 px-5 py-4 md:flex-row md:items-end md:justify-between">
+        <div className="relative mx-auto flex max-w-[1600px] flex-col gap-2 px-5 py-4 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="font-display text-3xl font-extrabold tracking-tight text-white md:text-4xl">
               ChromaSheet
@@ -763,7 +763,7 @@ export default function App() {
 
         {(showCalBar || (status === 'solving' && !calibrationMode && !calEntering)) && (
           <div className="relative border-t border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 px-5 py-2">
-            <div className="mx-auto max-w-[1400px]">
+            <div className="mx-auto max-w-[1600px]">
               <div className="mb-1 flex justify-between text-xs text-[var(--color-mist)]">
                 <span>
                   {showCalBar
@@ -797,8 +797,112 @@ export default function App() {
         )}
       </header>
 
-      <main className="mx-auto grid max-w-[1400px] gap-4 px-5 py-4 lg:grid-cols-[260px_minmax(0,1fr)_280px]">
+      <main className="mx-auto grid max-w-[1600px] gap-4 px-5 py-4 lg:grid-cols-[250px_minmax(0,1fr)_270px] lg:items-start">
         <aside className="flex flex-col gap-4">
+          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+            <Label className="mb-2 block">Settings profiles</Label>
+            <p className="mb-2 text-xs text-[var(--color-fog)]">
+              {calibrationMode
+                ? 'Apply corrected colors to this session, or download a profile card to keep a calibrated version.'
+                : `Download a profile card to keep ${PROFILE_CONTENTS_HINT.toLowerCase()} Upload it later to restore.`}
+            </p>
+            {!calibrationMode && (
+              <p className="mb-2 text-[10px] leading-relaxed text-[var(--color-fog)]">
+                Includes layer height ({layerHeightMm.toFixed(3)} mm) and color
+                mix layers ({mixLayers}).
+              </p>
+            )}
+            {!calibrationMode && (
+              <div className="mb-2">
+                <Label htmlFor="profile-name">Profile name</Label>
+                <input
+                  id="profile-name"
+                  className="mt-1 flex h-9 w-full rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                  placeholder="e.g. Bambu matte CMYBW"
+                  value={profileName}
+                  onChange={(e) => setProfileName(e.target.value)}
+                />
+              </div>
+            )}
+            <input
+              ref={profileInputRef}
+              type="file"
+              accept=".json,.chromasheet.json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void onUploadProfile(f)
+              }}
+            />
+            <div className="flex flex-col gap-2">
+              {calibrationMode ? (
+                <>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="flex-1"
+                      onClick={downloadCorrectedProfile}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download profile
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="flex-1"
+                      onClick={applyCorrectedColors}
+                    >
+                      Apply to session
+                    </Button>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
+                    onClick={resetCorrectedToMain}
+                  >
+                    Reset corrected
+                  </Button>
+                </>
+              ) : (
+                <>
+                  <div className="flex gap-2">
+                    <Button
+                      variant="default"
+                      size="sm"
+                      className="flex-1"
+                      onClick={onDownloadProfile}
+                    >
+                      <Download className="h-3.5 w-3.5" /> Download profile
+                    </Button>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="flex-1"
+                      onClick={() => profileInputRef.current?.click()}
+                    >
+                      <Upload className="h-3.5 w-3.5" /> Upload profile
+                    </Button>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    size="sm"
+                    className="w-full"
+                    onClick={onResetSettings}
+                  >
+                    Reset defaults
+                  </Button>
+                </>
+              )}
+            </div>
+            {settingsNote && (
+              <p className="mt-2 text-xs text-[var(--color-signal)]">
+                {settingsNote}
+              </p>
+            )}
+          </section>
+
           <section
             className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3"
             onDragOver={(e) => e.preventDefault()}
@@ -909,6 +1013,68 @@ export default function App() {
             )}
           </section>
 
+        </aside>
+
+        <section className="flex min-h-0 min-w-0 flex-col">
+          <div
+            className="relative mx-auto overflow-hidden rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/80"
+            style={{
+              width: 'min(100%, calc(100dvh - 9.5rem))',
+              aspectRatio: '1 / 1',
+            }}
+          >
+            {status === 'idle' && !sourceImg && (
+              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+                <p className="font-display text-xl font-bold text-white">
+                  Start with a photo
+                </p>
+                <p className="max-w-sm text-xs text-[var(--color-fog)]">
+                  Upload an image, adjust settings, then press Calculate.
+                </p>
+              </div>
+            )}
+            {status === 'idle' && sourceImg && (
+              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
+                <p className="font-display text-xl font-bold text-white">
+                  Ready to calculate
+                </p>
+                <p className="max-w-sm text-xs text-[var(--color-fog)]">
+                  Press Calculate to build the CMYBW mix preview.
+                </p>
+              </div>
+            )}
+            {status === 'loading' && (
+              <div className="flex h-full items-center justify-center gap-2 text-[var(--color-fog)]">
+                <Loader2 className="h-5 w-5 animate-spin" /> Reading image…
+              </div>
+            )}
+            {status === 'error' && (
+              <div className="flex h-full items-center justify-center p-6 text-center text-[var(--color-warn)]">
+                {error ?? 'Something went wrong.'}
+              </div>
+            )}
+            {showPreview && (
+              <SheetPreview2D
+                className="absolute inset-0"
+                grid={activeGrid}
+                cells={activeCells}
+                predicted={predicted}
+                filaments={activeFilaments}
+                mixLayers={activeMixLayers}
+                whiteBackingLayers={whiteBackingLayers}
+                borderWidthMm={borderWidthMm}
+                borderRadiusMm={borderRadiusMm}
+                mode={previewMode}
+                onModeChange={setPreviewMode}
+                layerIndex={layerIndex}
+                onLayerIndexChange={setLayerIndex}
+                calibrationHint={calibrationMode}
+              />
+            )}
+          </div>
+        </section>
+
+        <aside className="flex flex-col gap-4">
           <section
             className={`rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3 ${calibrationMode ? 'pointer-events-none opacity-45' : ''}`}
           >
@@ -1091,163 +1257,47 @@ export default function App() {
               </div>
             </div>
           </section>
-        </aside>
-
-        <section className="flex min-h-0 flex-col">
-          <div className="relative flex h-[min(42vh,360px)] flex-col overflow-hidden rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/80">
-            {status === 'idle' && !sourceImg && (
-              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-                <p className="font-display text-xl font-bold text-white">
-                  Start with a photo
-                </p>
-                <p className="max-w-sm text-xs text-[var(--color-fog)]">
-                  Upload an image, adjust settings, then press Calculate.
-                </p>
-              </div>
-            )}
-            {status === 'idle' && sourceImg && (
-              <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
-                <p className="font-display text-xl font-bold text-white">
-                  Ready to calculate
-                </p>
-                <p className="max-w-sm text-xs text-[var(--color-fog)]">
-                  Press Calculate to build the CMYBW mix preview.
-                </p>
-              </div>
-            )}
-            {status === 'loading' && (
-              <div className="flex h-full items-center justify-center gap-2 text-[var(--color-fog)]">
-                <Loader2 className="h-5 w-5 animate-spin" /> Reading image…
-              </div>
-            )}
-            {status === 'error' && (
-              <div className="flex h-full items-center justify-center p-6 text-center text-[var(--color-warn)]">
-                {error ?? 'Something went wrong.'}
-              </div>
-            )}
-            {showPreview && (
-              <SheetPreview2D
-                className="absolute inset-0"
-                grid={activeGrid}
-                cells={activeCells}
-                predicted={predicted}
-                filaments={activeFilaments}
-                mixLayers={activeMixLayers}
-                whiteBackingLayers={whiteBackingLayers}
-                borderWidthMm={borderWidthMm}
-                borderRadiusMm={borderRadiusMm}
-                mode={previewMode}
-                onModeChange={setPreviewMode}
-                layerIndex={layerIndex}
-                onLayerIndexChange={setLayerIndex}
-                calibrationHint={calibrationMode}
-              />
-            )}
-          </div>
-        </section>
-
-        <aside className="flex flex-col gap-4">
+        
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-            <Label className="mb-2 block">Settings profiles</Label>
+            <Label className="mb-2 block">Download for your slicer</Label>
             <p className="mb-2 text-xs text-[var(--color-fog)]">
-              {calibrationMode
-                ? 'Apply corrected colors to this session, or download a profile card to keep a calibrated version.'
-                : `Download a profile card to keep ${PROFILE_CONTENTS_HINT.toLowerCase()} Upload it later to restore.`}
+              Objects are named Cyan, Magenta, Yellow, Black, and White.
             </p>
-            {!calibrationMode && (
-              <p className="mb-2 text-[10px] leading-relaxed text-[var(--color-fog)]">
-                Includes layer height ({layerHeightMm.toFixed(3)} mm) and color
-                mix layers ({mixLayers}).
-              </p>
-            )}
-            {!calibrationMode && (
-              <div className="mb-2">
-                <Label htmlFor="profile-name">Profile name</Label>
-                <input
-                  id="profile-name"
-                  className="mt-1 flex h-9 w-full rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                  placeholder="e.g. Bambu matte CMYBW"
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                />
-              </div>
-            )}
-            <input
-              ref={profileInputRef}
-              type="file"
-              accept=".json,.chromasheet.json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (f) void onUploadProfile(f)
-              }}
-            />
-            <div className="flex flex-col gap-2">
-              {calibrationMode ? (
+            <Button
+              className="w-full"
+              size="lg"
+              disabled={
+                !meshes.length ||
+                exporting ||
+                status === 'solving' ||
+                calibrationMode
+              }
+              onClick={() => void onExport()}
+            >
+              {exporting ? (
                 <>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="default"
-                      size="sm"
-                      className="flex-1"
-                      onClick={downloadCorrectedProfile}
-                    >
-                      <Download className="h-3.5 w-3.5" /> Download profile
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      onClick={applyCorrectedColors}
-                    >
-                      Apply to session
-                    </Button>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="w-full"
-                    onClick={resetCorrectedToMain}
-                  >
-                    Reset corrected
-                  </Button>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Preparing 3MF…
                 </>
               ) : (
                 <>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="default"
-                      size="sm"
-                      className="flex-1"
-                      onClick={onDownloadProfile}
-                    >
-                      <Download className="h-3.5 w-3.5" /> Download profile
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      onClick={() => profileInputRef.current?.click()}
-                    >
-                      <Upload className="h-3.5 w-3.5" /> Upload profile
-                    </Button>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="w-full"
-                    onClick={onResetSettings}
-                  >
-                    Reset defaults
-                  </Button>
+                  <Download className="h-4 w-4" /> Download 3MF
                 </>
               )}
-            </div>
-            {settingsNote && (
-              <p className="mt-2 text-xs text-[var(--color-signal)]">
-                {settingsNote}
-              </p>
+            </Button>
+            {meshes.length > 0 && !calibrationMode && (
+              <ul className="mt-2 space-y-1 text-xs text-[var(--color-fog)]">
+                {meshes.map((m) => (
+                  <li key={m.name} className="flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 rounded-sm"
+                      style={{
+                        background: filamentDisplayColor(filaments[m.filament]),
+                      }}
+                    />
+                    Object: {m.name}
+                  </li>
+                ))}
+              </ul>
             )}
           </section>
 
@@ -1450,48 +1500,6 @@ export default function App() {
             </section>
           )}
 
-          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-            <Label className="mb-2 block">Download for your slicer</Label>
-            <p className="mb-2 text-xs text-[var(--color-fog)]">
-              Objects are named Cyan, Magenta, Yellow, Black, and White.
-            </p>
-            <Button
-              className="w-full"
-              size="lg"
-              disabled={
-                !meshes.length ||
-                exporting ||
-                status === 'solving' ||
-                calibrationMode
-              }
-              onClick={() => void onExport()}
-            >
-              {exporting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Preparing 3MF…
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4" /> Download 3MF
-                </>
-              )}
-            </Button>
-            {meshes.length > 0 && !calibrationMode && (
-              <ul className="mt-2 space-y-1 text-xs text-[var(--color-fog)]">
-                {meshes.map((m) => (
-                  <li key={m.name} className="flex items-center gap-2">
-                    <span
-                      className="h-2.5 w-2.5 rounded-sm"
-                      style={{
-                        background: filamentDisplayColor(filaments[m.filament]),
-                      }}
-                    />
-                    Object: {m.name}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
         </aside>
       </main>
     </div>
