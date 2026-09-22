@@ -1,42 +1,44 @@
 # ChromaSheet
 
-Turn a photo into a **translucent CMYBW** (cyan, magenta, yellow, black, white) filament stack for multi-color 3D printing. Preview the expected mix or slide through each layer in your browser, then download a **color-named 3MF** for Bambu Studio, Orca Slicer, or PrusaSlicer.
+Turn a photo into a **translucent CMYBW** (cyan, magenta, yellow, black, white) filament stack for multi-color 3D printing. Preview the expected mix or slide through each layer, then download a **color-named 3MF** for Bambu Studio, Orca Slicer, or PrusaSlicer.
 
-Images are processed **on your computer** in the browser — they are not uploaded to a server.
+Images are processed **on your computer** — they are not uploaded to a server.
 
 ---
 
 ## For most people (easiest)
 
-### Option A — Offline zip (Windows or Mac)
+### Desktop app (recommended)
 
-1. Download **ChromaSheet-Offline.zip** (or the Windows / Mac zip).
-2. Unzip it to your Desktop (or anywhere you like).
-3. Open **INSTALL.txt** in that folder if you want the long version.
-4. **Windows:** double-click `Start-Windows.bat`  
-   **Mac:** double-click `Start-Mac.command` (first time: right-click → Open).
-5. Your browser opens ChromaSheet at http://127.0.0.1:4521/
-6. Leave the starter window open while you use the app.
+Download the build for your computer and double-click it. ChromaSheet opens in its **own app window** (no browser tabs or address bar).
 
-No Node install is required. Windows uses built-in PowerShell; Mac uses Python 3.
+| System | File |
+|--------|------|
+| Windows | `ChromaSheet-*-windows-portable.exe` |
+| Mac | `ChromaSheet-*-mac.zip` → open `ChromaSheet.app` |
+| Linux | `ChromaSheet-*-linux.AppImage` |
 
-To rebuild the zips after code changes: `npm run package` → files appear in `release/`.
+1. Upload a photo (or use the calibration wheel).
+2. Adjust size / settings, press **Calculate**, then **Download 3MF**.
+3. Open that file in **Bambu Studio**, **Orca Slicer**, or **PrusaSlicer**.
 
-### Option B — Open a website link
+See **INSTALL.txt** for SmartScreen / first-open tips.
 
-1. Open the ChromaSheet link you were given in **Chrome**, **Edge**, or **Safari**.
-2. Click **Upload PNG, JPG, or WebP** and choose a photo.
-3. Adjust size / settings, press **Calculate**, then **Download 3MF**.
-4. Open that file in **Bambu Studio**, **Orca Slicer**, or **PrusaSlicer**.
+### Browser offline zip (optional fallback)
 
-Bookmark the page like any other website.
+If you prefer a zip that opens in Chrome/Edge/Safari:
+
+1. Unzip **ChromaSheet-Offline.zip**.
+2. **Windows:** double-click `Start-Windows.bat`  
+   **Mac:** double-click `Start-Mac.command`
+3. Your browser opens http://127.0.0.1:4521/ — leave the starter window open while you use it.
 
 ### If colors did not assign automatically in your slicer
 
-The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **White**:
+The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **Cyan** (that order):
 
-1. In the slicer object list, click **Cyan** → set filament to your cyan spool.
-2. Repeat for Magenta, Yellow, Black, and White (at most five times).
+1. In the slicer object list, click **White** → set filament to your white spool.
+2. Repeat for Black, Yellow, Magenta, and Cyan (at most five times).
 
 ---
 
@@ -50,7 +52,7 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 - One color cell per image pixel when the print can resolve it (smallest cell **0.3×0.3 mm**, Arachne-friendly for a 0.4 mm nozzle); physical pixel size = print size ÷ pixel count. Longest edge up to **400 mm**
 - Photos denser than 0.3 mm at your print size are sampled only down to that printable density. After solving, islands smaller than that feature size are merged into neighboring filaments so the slicer is not flooded with single-cell dots
 - A finer **0.2 mm** floor is reserved in code for a future 0.2 mm nozzle workflow (no UI toggle)
-- Settings profiles download as `.chromasheet.json` cards you can upload later (version your calibrations)
+- Settings profiles download as `.chromasheet.json` cards; the last uploaded/applied profile is remembered for next launch
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print
 
@@ -60,15 +62,18 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 
 ```bash
 npm install
-npm run dev
+npm run dev          # Vite at http://127.0.0.1:4521
+npm run app          # Build UI + open the desktop app window
 ```
-
-Open [http://127.0.0.1:4521](http://127.0.0.1:4521).
 
 ```bash
-npm run build      # outputs dist/
-npm run preview    # serve the production build
-npm run package    # build + zip portable Windows/Mac packages into release/
+npm run build              # outputs dist/
+npm run package            # browser offline zips → release/
+npm run package:desktop    # Electron app for this OS → release/
+npm run package:win        # Windows portable .exe
+npm run package:mac        # Mac .app zip (run on macOS)
+npm run package:linux      # Linux AppImage
+npm run package:all        # offline zips + desktop build
 ```
 
-Stack: Vite, React, TypeScript, Tailwind. Color solving runs in a Web Worker using a count-combo palette (typically under a second even on large images). Preview is 2D (expected mix or per-layer slide).
+Stack: Vite, React, TypeScript, Tailwind, Electron. Color solving runs in a Web Worker. Preview is 2D (expected mix or per-layer slide).

@@ -1,33 +1,23 @@
-ChromaSheet — offline install
-=============================
+ChromaSheet — how to run
+========================
 
-This folder is a portable copy of ChromaSheet. No installer wizard is required.
-
+Desktop app (recommended)
+-------------------------
 Windows
--------
-1. Unzip this folder anywhere (Desktop is fine).
-2. Double-click  Start-Windows.bat
-3. Your browser opens http://127.0.0.1:4521/
-4. Leave the black window open while you use the app.
-5. When finished, close that window (or press Ctrl+C).
-
-If Windows SmartScreen warns you, choose "More info" → "Run anyway"
-(the script only starts a local preview on your machine).
+  1. Unzip the folder (or download ChromaSheet-*-windows-portable.exe).
+  2. Double-click ChromaSheet (the .exe).
+  3. A normal app window opens — no browser, no Terminal window.
 
 Mac
----
-1. Unzip this folder anywhere.
-2. First time only: right-click Start-Mac.command → Open → Open
-   (or: System Settings → Privacy & Security → Allow).
-3. Double-click Start-Mac.command
-4. Your browser opens http://127.0.0.1:4521/
-5. Leave the Terminal window open while you use the app.
-6. When finished, press Ctrl+C in Terminal (or close the window).
+  1. Unzip ChromaSheet-*-mac.zip.
+  2. Open ChromaSheet.app (first time: right-click → Open → Open).
+  3. A normal app window opens.
 
-What you need
--------------
-• Windows: PowerShell (already included with Windows 10/11)
-• Mac: Python 3 (included with modern macOS; if missing, install from python.org)
+Linux
+  1. Make the AppImage executable, then double-click it
+     (or: chmod +x ChromaSheet-*.AppImage && ./ChromaSheet-*.AppImage).
+
+Images stay on your computer — nothing is uploaded to a server.
 
 Using the app
 -------------
@@ -35,4 +25,16 @@ Using the app
 2. Adjust print size / settings, press Calculate.
 3. Download the 3MF and open it in Bambu Studio, Orca, or PrusaSlicer.
 
-Images stay on your computer — nothing is uploaded to a server.
+If Windows SmartScreen warns you
+--------------------------------
+Choose "More info" → "Run anyway". The app only runs on your machine and
+does not install anything system-wide (portable build).
+
+Browser fallback (optional)
+---------------------------
+If you received the older offline zip with Start-Windows.bat /
+Start-Mac.command instead:
+
+Windows: double-click Start-Windows.bat (leave the black window open).
+Mac: double-click Start-Mac.command (leave Terminal open).
+Your browser opens http://127.0.0.1:4521/

@@ -12,6 +12,13 @@ dist
 dist-ssr
 *.local
 
+# Electron / packaging
+release/
+*.AppImage
+*.exe
+*.dmg
+*.blockmap
+
 # Editor directories and files
 .vscode/*
 !.vscode/extensions.json
@@ -22,4 +29,3 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
-release/
