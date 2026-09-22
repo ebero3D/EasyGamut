@@ -49,6 +49,8 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 const STORAGE_KEY = 'chromasheet.settings.v3'
+/** Last uploaded/applied profile card (settings + name). */
+const PROFILE_STORAGE_KEY = 'chromasheet.profile.v3'
 
 function clamp(n: number, min: number, max: number) {
   return Math.min(max, Math.max(min, n))
@@ -182,7 +184,58 @@ export function parseAppSettings(raw: unknown): AppSettings {
   }
 }
 
+export function loadStoredProfile(): SettingsProfileCard | null {
+  try {
+    const raw = localStorage.getItem(PROFILE_STORAGE_KEY)
+    if (!raw) {
+      // Migrate legacy bare-settings blob if present.
+      const legacy = localStorage.getItem(STORAGE_KEY)
+      if (!legacy) return null
+      const parsed = JSON.parse(legacy) as unknown
+      const settings = parseAppSettings(parsed)
+      return {
+        kind: PROFILE_KIND,
+        version: PROFILE_VERSION,
+        name: 'Saved profile',
+        exportedAt: new Date().toISOString(),
+        settings,
+      }
+    }
+    const parsed = JSON.parse(raw) as unknown
+    const { settings, name } = parseProfileCard(parsed)
+    const obj =
+      parsed && typeof parsed === 'object'
+        ? (parsed as Record<string, unknown>)
+        : {}
+    return {
+      kind: PROFILE_KIND,
+      version: PROFILE_VERSION,
+      name,
+      exportedAt:
+        typeof obj.exportedAt === 'string'
+          ? obj.exportedAt
+          : new Date().toISOString(),
+      settings,
+    }
+  } catch {
+    return null
+  }
+}
+
+/** Overwrite the app’s remembered profile (used after upload / apply). */
+export function saveStoredProfile(card: SettingsProfileCard): void {
+  try {
+    localStorage.setItem(PROFILE_STORAGE_KEY, profileCardToJson(card))
+    // Keep legacy key in sync so older code paths still see settings.
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(card.settings))
+  } catch {
+    /* quota / private mode */
+  }
+}
+
 export function loadSettings(): AppSettings {
+  const stored = loadStoredProfile()
+  if (stored) return structuredClone(stored.settings)
   return structuredClone(DEFAULT_SETTINGS)
 }
 
@@ -257,14 +310,18 @@ export async function readProfileFile(
   return parseProfileCard(parsed)
 }
 
-/** @deprecated Profiles are downloaded as files; localStorage is unused. */
-export function saveSettings(_settings: AppSettings): void {
-  void _settings
+/** Persist current settings under the given profile name. */
+export function saveSettings(settings: AppSettings, name?: string): void {
+  const existing = loadStoredProfile()
+  saveStoredProfile(
+    buildProfileCard(settings, name?.trim() || existing?.name || 'Saved profile'),
+  )
 }
 
 export function clearSettings(): void {
   try {
     localStorage.removeItem(STORAGE_KEY)
+    localStorage.removeItem(PROFILE_STORAGE_KEY)
   } catch {
     /* ignore */
   }

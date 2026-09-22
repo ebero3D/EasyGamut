@@ -47,19 +47,28 @@ import {
   clearSettings,
   DEFAULT_SETTINGS,
   loadSettings,
+  loadStoredProfile,
   MAX_MIX_LAYERS,
   MIN_MIX_LAYERS,
   profileCardToJson,
   profileFileName,
   readProfileFile,
+  saveSettings,
+  saveStoredProfile,
   type AppSettings,
 } from '@/lib/settings'
 
 type Status = 'idle' | 'loading' | 'solving' | 'ready' | 'error'
+type RightPanel = 'controls' | 'profile'
 
 function initialSettings(): AppSettings {
   if (typeof window === 'undefined') return structuredClone(DEFAULT_SETTINGS)
   return loadSettings()
+}
+
+function initialProfileName(): string {
+  if (typeof window === 'undefined') return ''
+  return loadStoredProfile()?.name ?? ''
 }
 
 function cloneFilaments(
@@ -82,6 +91,7 @@ export default function App() {
   const [editingFilament, setEditingFilament] = useState<FilamentId>('cyan')
   const [stale, setStale] = useState(false)
   const [calibrationMode, setCalibrationMode] = useState(false)
+  const [rightPanel, setRightPanel] = useState<RightPanel>('controls')
   const [calEntering, setCalEntering] = useState(false)
   const [calUpdating, setCalUpdating] = useState(false)
   /** Only show updating UI if refresh takes long enough to notice. */
@@ -358,6 +368,7 @@ export default function App() {
       }
 
       setCalibrationMode(true)
+      setRightPanel('profile')
       const result = await runCalculate(img, w)
       if (!result) {
         setCalibrationMode(false)
@@ -392,6 +403,7 @@ export default function App() {
 
   const exitCalibrationMode = () => {
     setCalibrationMode(false)
+    setRightPanel('controls')
     setCalEntering(false)
     setCalUpdating(false)
     setCalPredicted(null)
@@ -478,7 +490,8 @@ export default function App() {
   }
 
   const profileInputRef = useRef<HTMLInputElement | null>(null)
-  const [profileName, setProfileName] = useState('')
+  const [profileName, setProfileName] = useState(initialProfileName)
+  const persistReady = useRef(false)
 
   const currentSettings = useMemo(
     (): AppSettings => ({
@@ -501,6 +514,15 @@ export default function App() {
       borderRadiusMm,
     ],
   )
+
+  // Remember profile-related settings across sessions (last uploaded / edited).
+  useEffect(() => {
+    if (!persistReady.current) {
+      persistReady.current = true
+      return
+    }
+    saveSettings(currentSettings, profileName)
+  }, [currentSettings, profileName])
 
   const applySettings = useCallback((s: AppSettings) => {
     setFilaments(structuredClone(s.filaments))
@@ -536,10 +558,12 @@ export default function App() {
   const onUploadProfile = async (file: File) => {
     try {
       const { settings, name } = await readProfileFile(file)
+      const card = buildProfileCard(settings, name)
+      saveStoredProfile(card)
       applySettings(settings)
       setProfileName(name)
       setCorrectedFilaments(cloneFilaments(settings.filaments))
-      setSettingsNote(`Loaded profile “${name}”.`)
+      setSettingsNote(`Loaded profile “${name}” — saved for next visit.`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load that profile.')
       setStatus('error')
@@ -550,8 +574,13 @@ export default function App() {
     const next = cloneFilaments(correctedFilaments)
     setFilaments(next)
     setStale(true)
+    const settings: AppSettings = {
+      ...currentSettings,
+      filaments: next,
+    }
+    saveStoredProfile(buildProfileCard(settings, profileName || 'Saved profile'))
     setSettingsNote(
-      'Corrected colors applied to this session — download a profile card to keep them.',
+      'Corrected colors applied and saved for next visit.',
     )
   }
 
@@ -560,26 +589,27 @@ export default function App() {
       ...currentSettings,
       filaments: cloneFilaments(correctedFilaments),
     }
-    downloadProfileCard(
-      settings,
-      profileName.trim()
-        ? `${profileName.trim()} (calibrated)`
-        : 'ChromaSheet calibrated',
-    )
+    const name = profileName.trim()
+      ? `${profileName.trim()} (calibrated)`
+      : 'ChromaSheet calibrated'
+    downloadProfileCard(settings, name)
     setFilaments(settings.filaments)
+    setProfileName(name)
+    saveStoredProfile(buildProfileCard(settings, name))
     setStale(true)
   }
 
   const onResetSettings = () => {
     if (calibrationMode) return
     const ok = window.confirm(
-      'Reset all settings to defaults?\n\nThis restores stock filament colors, transmission, layer height, mix layer count, and border settings for this session.',
+      'Reset all settings to defaults?\n\nThis restores stock filament colors, transmission, layer height, mix layer count, and border settings, and clears the saved profile.',
     )
     if (!ok) return
     const d = structuredClone(DEFAULT_SETTINGS)
     clearSettings()
     applySettings(d)
     setProfileName('')
+    setCorrectedFilaments(cloneFilaments(d.filaments))
     setSettingsNote('Restored defaults.')
   }
 
@@ -821,99 +851,6 @@ export default function App() {
 
       <main className="mx-auto grid max-w-[1600px] gap-4 px-5 py-4 lg:grid-cols-[250px_minmax(0,1fr)_270px] lg:items-start">
         <aside className="flex flex-col gap-4">
-          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-            <Label className="mb-2 block">Settings profiles</Label>
-            {!calibrationMode && (
-              <div className="mb-2">
-                <Label htmlFor="profile-name">Profile name</Label>
-                <input
-                  id="profile-name"
-                  className="mt-1 flex h-9 w-full rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                  placeholder="e.g. Bambu matte CMYBW"
-                  value={profileName}
-                  onChange={(e) => setProfileName(e.target.value)}
-                />
-              </div>
-            )}
-            <input
-              ref={profileInputRef}
-              type="file"
-              accept=".json,.chromasheet.json,application/json"
-              className="hidden"
-              onChange={(e) => {
-                const f = e.target.files?.[0]
-                e.target.value = ''
-                if (f) void onUploadProfile(f)
-              }}
-            />
-            <div className="flex flex-col gap-2">
-              {calibrationMode ? (
-                <>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="default"
-                      size="sm"
-                      className="flex-1"
-                      onClick={downloadCorrectedProfile}
-                    >
-                      <Download className="h-3.5 w-3.5" /> Download profile
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      onClick={applyCorrectedColors}
-                    >
-                      Apply to session
-                    </Button>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="w-full"
-                    onClick={resetCorrectedToMain}
-                  >
-                    Reset corrected
-                  </Button>
-                </>
-              ) : (
-                <>
-                  <div className="flex gap-2">
-                    <Button
-                      variant="default"
-                      size="sm"
-                      className="flex-1"
-                      onClick={onDownloadProfile}
-                    >
-                      <Download className="h-3.5 w-3.5" /> Download profile
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="flex-1"
-                      onClick={() => profileInputRef.current?.click()}
-                    >
-                      <Upload className="h-3.5 w-3.5" /> Upload profile
-                    </Button>
-                  </div>
-                  <Button
-                    variant="secondary"
-                    size="sm"
-                    className="w-full"
-                    onClick={onResetSettings}
-                  >
-                    Reset defaults
-                  </Button>
-                </>
-              )}
-            </div>
-            {settingsNote && (
-              <p className="mt-2 text-xs text-[var(--color-signal)]">
-                {settingsNote}
-              </p>
-            )}
-          </section>
-
           <section
             className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3"
             onDragOver={(e) => e.preventDefault()}
@@ -1086,388 +1023,510 @@ export default function App() {
         </section>
 
         <aside className="flex flex-col gap-4">
-          <section
-            className={`rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3 ${calibrationMode ? 'pointer-events-none opacity-45' : ''}`}
-          >
-            <Label className="mb-2 block">Print size</Label>
-            <div className="grid grid-cols-2 gap-2">
-              <div>
-                <Label htmlFor="width">Width mm</Label>
-                <DeferredNumberInput
-                  id="width"
-                  min={MIN_PRINT_MM}
-                  max={MAX_PRINT_MM}
-                  step={0.1}
-                  decimals={2}
-                  value={widthMm}
-                  onCommit={setWidthLocked}
-                />
-              </div>
-              <div>
-                <Label htmlFor="height">Height mm</Label>
-                <DeferredNumberInput
-                  id="height"
-                  min={MIN_PRINT_MM}
-                  max={MAX_PRINT_MM}
-                  step={0.1}
-                  decimals={2}
-                  value={heightMm}
-                  onCommit={setHeightLocked}
-                />
-              </div>
-            </div>
-            <div className="mt-2">
-              <div className="mb-1 flex justify-between text-xs text-[var(--color-fog)]">
-                <span>Long side</span>
-                <span>{longSideMm.toFixed(1)} mm (max {MAX_PRINT_MM})</span>
-              </div>
-              <Slider
-                value={[Math.min(SCALE_MAX, Math.max(SCALE_MIN, longSideMm))]}
-                min={SCALE_MIN}
-                max={SCALE_MAX}
-                step={1}
-                onValueChange={([v]) => setLongSideMm(v)}
-              />
-              <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
-                Build plate fit — longest edge up to {MAX_PRINT_MM} mm. Aspect
-                stays locked to the photo.
-              </p>
-            </div>
-          </section>
+          <div className="flex rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/60 p-0.5">
+            <button
+              type="button"
+              className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition ${
+                rightPanel === 'controls'
+                  ? 'bg-[var(--color-signal)] text-[var(--color-ink)]'
+                  : 'text-[var(--color-fog)] hover:text-[var(--color-mist)]'
+              }`}
+              onClick={() => setRightPanel('controls')}
+            >
+              Controls
+            </button>
+            <button
+              type="button"
+              className={`flex-1 rounded-md px-2 py-1.5 text-xs font-medium transition ${
+                rightPanel === 'profile'
+                  ? 'bg-[var(--color-signal)] text-[var(--color-ink)]'
+                  : 'text-[var(--color-fog)] hover:text-[var(--color-mist)]'
+              }`}
+              onClick={() => setRightPanel('profile')}
+            >
+              Profile & colors
+            </button>
+          </div>
 
-          <section
-            className={`rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3 ${calibrationMode ? 'pointer-events-none opacity-45' : ''}`}
-          >
-            <Label className="mb-2 block">Print settings</Label>
-            <div className="space-y-2">
-              {USE_ADJUSTABLE_PIXEL_SIZE ? (
-                <div>
-                  <Label htmlFor="pixel">Pixel size mm</Label>
-                  <DeferredNumberInput
-                    id="pixel"
-                    min={0.2}
-                    max={5}
-                    step={0.1}
-                    decimals={2}
-                    value={pixelSizeMm}
-                    onCommit={setPixelSizeMm}
-                  />
-                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Each color cell is {pixelSizeMm}×{pixelSizeMm} mm.
-                  </p>
-                </div>
-              ) : (
-                <div>
-                  <Label>Color cells</Label>
-                  <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
-                    {grid?.limitedFrom ? (
-                      <>
-                        Source {grid.limitedFrom.width}×
-                        {grid.limitedFrom.height} → {grid.width}×{grid.height}{' '}
-                        color cells
-                        {grid.limitedFrom.reason === 'print-resolution'
-                          ? ` (source was finer than ${MIN_MEANINGFUL_CELL_MM.toFixed(1)}×${MIN_MEANINGFUL_CELL_MM.toFixed(1)} mm at this print size — full printable detail kept)`
-                          : ` (browser safety cap ${MAX_GRID_CELLS.toLocaleString()} cells)`}
-                        . Each printed pixel is{' '}
-                        <span className="text-[var(--color-chalk)]">
-                          {grid.cellMm.toFixed(3)}×{grid.cellMm.toFixed(3)} mm
-                        </span>
-                        .
-                      </>
-                    ) : grid ? (
-                      <>
-                        One color cell per image pixel ({grid.width}×
-                        {grid.height}). Each printed pixel is{' '}
-                        <span className="text-[var(--color-chalk)]">
-                          {grid.cellMm.toFixed(3)}×{grid.cellMm.toFixed(3)} mm
-                        </span>{' '}
-                        at this size.
-                      </>
-                    ) : sourceImg ? (
-                      <>
-                        One color cell per image pixel (
-                        {sourceImg.naturalWidth}×{sourceImg.naturalHeight}
-                        ). Printed pixel size = print width ÷ image width —
-                        set size above, then Calculate.
-                      </>
-                    ) : (
-                      <>
-                        One color cell per image pixel. Printed pixel size is
-                        taken from the print dimensions you set (up to{' '}
-                        {MAX_PRINT_MM} mm).
-                      </>
-                    )}
-                  </p>
-                </div>
-              )}
-              <div>
-                <Label htmlFor="layerH">Layer height mm</Label>
-                <DeferredNumberInput
-                  id="layerH"
-                  min={0.04}
-                  max={0.4}
-                  step={0.01}
-                  decimals={3}
-                  value={layerHeightMm}
-                  onCommit={setLayerHeightMm}
-                />
-                <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                  Total thickness {totalThicknessMm.toFixed(2)} mm ({totalLayers}{' '}
-                  × {layerHeightMm} mm).
-                </p>
-              </div>
-              <div>
-                <Label htmlFor="mixLayers">Color mix layers</Label>
-                <DeferredNumberInput
-                  id="mixLayers"
-                  min={MIN_MIX_LAYERS}
-                  max={MAX_MIX_LAYERS}
-                  step={1}
-                  decimals={0}
-                  value={mixLayers}
-                  onCommit={(v) =>
-                    setMixLayers(
-                      Math.min(
-                        MAX_MIX_LAYERS,
-                        Math.max(MIN_MIX_LAYERS, Math.round(v)),
-                      ),
-                    )
-                  }
-                />
-                <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                  Free CMYBW mix across {mixLayers} layers (any counts). Try
-                  5–20+ to find your best match; + {whiteBackingLayers} white
-                  backing = {totalLayers} total.
-                </p>
-              </div>
+          {rightPanel === 'controls' ? (
+            <>
+  <section
+              className={`rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3 ${calibrationMode ? 'pointer-events-none opacity-45' : ''}`}
+            >
+              <Label className="mb-2 block">Print size</Label>
               <div className="grid grid-cols-2 gap-2">
                 <div>
-                  <Label htmlFor="borderW">Border mm</Label>
+                  <Label htmlFor="width">Width mm</Label>
                   <DeferredNumberInput
-                    id="borderW"
-                    min={0.4}
-                    max={8}
+                    id="width"
+                    min={MIN_PRINT_MM}
+                    max={MAX_PRINT_MM}
                     step={0.1}
                     decimals={2}
-                    value={borderWidthMm}
-                    onCommit={setBorderWidthMm}
+                    value={widthMm}
+                    onCommit={setWidthLocked}
                   />
                 </div>
                 <div>
-                  <Label htmlFor="borderR">Corner radius</Label>
+                  <Label htmlFor="height">Height mm</Label>
                   <DeferredNumberInput
-                    id="borderR"
-                    min={0}
-                    max={40}
-                    step={0.5}
-                    decimals={1}
-                    value={borderRadiusMm}
-                    onCommit={setBorderRadiusMm}
+                    id="height"
+                    min={MIN_PRINT_MM}
+                    max={MAX_PRINT_MM}
+                    step={0.1}
+                    decimals={2}
+                    value={heightMm}
+                    onCommit={setHeightLocked}
                   />
                 </div>
               </div>
-            </div>
-          </section>
+              <div className="mt-2">
+                <div className="mb-1 flex justify-between text-xs text-[var(--color-fog)]">
+                  <span>Long side</span>
+                  <span>{longSideMm.toFixed(1)} mm (max {MAX_PRINT_MM})</span>
+                </div>
+                <Slider
+                  value={[Math.min(SCALE_MAX, Math.max(SCALE_MIN, longSideMm))]}
+                  min={SCALE_MIN}
+                  max={SCALE_MAX}
+                  step={1}
+                  onValueChange={([v]) => setLongSideMm(v)}
+                />
+                <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
+                  Build plate fit — longest edge up to {MAX_PRINT_MM} mm. Aspect
+                  stays locked to the photo.
+                </p>
+              </div>
+            </section>
 
-          {calibrationMode ? (
-            <section className="rounded-xl border border-[var(--color-signal)]/40 bg-[var(--color-slate-panel)]/90 p-3">
-              <Label className="mb-2 block">Corrected colors</Label>
-              <p className="mb-2 text-xs text-[var(--color-fog)]">
-                Edit live — the calibration preview updates instantly. Magenta
-                stays where magenta was; only the look changes.
-              </p>
-              {(calWorking || showCalUpdateUi) && (
+            <section
+              className={`rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3 ${calibrationMode ? 'pointer-events-none opacity-45' : ''}`}
+            >
+              <Label className="mb-2 block">Print settings</Label>
+              <div className="space-y-2">
+                {USE_ADJUSTABLE_PIXEL_SIZE ? (
+                  <div>
+                    <Label htmlFor="pixel">Pixel size mm</Label>
+                    <DeferredNumberInput
+                      id="pixel"
+                      min={0.2}
+                      max={5}
+                      step={0.1}
+                      decimals={2}
+                      value={pixelSizeMm}
+                      onCommit={setPixelSizeMm}
+                    />
+                    <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                      Each color cell is {pixelSizeMm}×{pixelSizeMm} mm.
+                    </p>
+                  </div>
+                ) : (
+                  <div>
+                    <Label>Color cells</Label>
+                    <p className="mt-1 text-[10px] leading-relaxed text-[var(--color-fog)]">
+                      {grid?.limitedFrom ? (
+                        <>
+                          Source {grid.limitedFrom.width}×
+                          {grid.limitedFrom.height} → {grid.width}×{grid.height}{' '}
+                          color cells
+                          {grid.limitedFrom.reason === 'print-resolution'
+                            ? ` (source was finer than ${MIN_MEANINGFUL_CELL_MM.toFixed(1)}×${MIN_MEANINGFUL_CELL_MM.toFixed(1)} mm at this print size — full printable detail kept)`
+                            : ` (browser safety cap ${MAX_GRID_CELLS.toLocaleString()} cells)`}
+                          . Each printed pixel is{' '}
+                          <span className="text-[var(--color-chalk)]">
+                            {grid.cellMm.toFixed(3)}×{grid.cellMm.toFixed(3)} mm
+                          </span>
+                          .
+                        </>
+                      ) : grid ? (
+                        <>
+                          One color cell per image pixel ({grid.width}×
+                          {grid.height}). Each printed pixel is{' '}
+                          <span className="text-[var(--color-chalk)]">
+                            {grid.cellMm.toFixed(3)}×{grid.cellMm.toFixed(3)} mm
+                          </span>{' '}
+                          at this size.
+                        </>
+                      ) : sourceImg ? (
+                        <>
+                          One color cell per image pixel (
+                          {sourceImg.naturalWidth}×{sourceImg.naturalHeight}
+                          ). Printed pixel size = print width ÷ image width —
+                          set size above, then Calculate.
+                        </>
+                      ) : (
+                        <>
+                          One color cell per image pixel. Printed pixel size is
+                          taken from the print dimensions you set (up to{' '}
+                          {MAX_PRINT_MM} mm).
+                        </>
+                      )}
+                    </p>
+                  </div>
+                )}
+                <div>
+                  <Label htmlFor="layerH">Layer height mm</Label>
+                  <DeferredNumberInput
+                    id="layerH"
+                    min={0.04}
+                    max={0.4}
+                    step={0.01}
+                    decimals={3}
+                    value={layerHeightMm}
+                    onCommit={setLayerHeightMm}
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Total thickness {totalThicknessMm.toFixed(2)} mm ({totalLayers}{' '}
+                    × {layerHeightMm} mm).
+                  </p>
+                </div>
+                <div>
+                  <Label htmlFor="mixLayers">Color mix layers</Label>
+                  <DeferredNumberInput
+                    id="mixLayers"
+                    min={MIN_MIX_LAYERS}
+                    max={MAX_MIX_LAYERS}
+                    step={1}
+                    decimals={0}
+                    value={mixLayers}
+                    onCommit={(v) =>
+                      setMixLayers(
+                        Math.min(
+                          MAX_MIX_LAYERS,
+                          Math.max(MIN_MIX_LAYERS, Math.round(v)),
+                        ),
+                      )
+                    }
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Free CMYBW mix across {mixLayers} layers (any counts). Try
+                    5–20+ to find your best match; + {whiteBackingLayers} white
+                    backing = {totalLayers} total.
+                  </p>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <div>
+                    <Label htmlFor="borderW">Border mm</Label>
+                    <DeferredNumberInput
+                      id="borderW"
+                      min={0.4}
+                      max={8}
+                      step={0.1}
+                      decimals={2}
+                      value={borderWidthMm}
+                      onCommit={setBorderWidthMm}
+                    />
+                  </div>
+                  <div>
+                    <Label htmlFor="borderR">Corner radius</Label>
+                    <DeferredNumberInput
+                      id="borderR"
+                      min={0}
+                      max={40}
+                      step={0.5}
+                      decimals={1}
+                      value={borderRadiusMm}
+                      onCommit={setBorderRadiusMm}
+                    />
+                  </div>
+                </div>
+              </div>
+            </section>
+            </>
+          ) : (
+            <>
+            <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+              <Label className="mb-2 block">Settings profiles</Label>
+              {!calibrationMode && (
                 <div className="mb-2">
-                  <div className="mb-1 flex justify-between text-[10px] text-[var(--color-mist)]">
-                    <span>
-                      {calWorking ? calBarLabel : 'Updating corrected preview…'}
-                    </span>
-                    <span>
-                      {calBarPct == null
-                        ? '…'
-                        : `${Math.round(calBarPct * 100)}%`}
-                    </span>
-                  </div>
-                  <div className="h-1 overflow-hidden rounded-full bg-[var(--color-slate-line)]">
-                    {calBarPct == null ? (
-                      <div className="cal-indeterminate h-full w-1/3 rounded-full bg-[var(--color-signal)]" />
-                    ) : (
-                      <div
-                        className="h-full bg-[var(--color-signal)] transition-all"
-                        style={{ width: `${Math.round(calBarPct * 100)}%` }}
-                      />
-                    )}
-                  </div>
+                  <Label htmlFor="profile-name">Profile name</Label>
+                  <input
+                    id="profile-name"
+                    className="mt-1 flex h-9 w-full rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                    placeholder="e.g. Bambu matte CMYBW"
+                    value={profileName}
+                    onChange={(e) => setProfileName(e.target.value)}
+                  />
                 </div>
               )}
-              <div className="mb-2">
-                <Label htmlFor="corrected-pick">Filament</Label>
-                <div className="relative mt-1">
-                  <select
-                    id="corrected-pick"
-                    className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                    value={editingCorrected}
-                    onChange={(e) =>
-                      setEditingCorrected(e.target.value as FilamentId)
-                    }
-                  >
-                    {FILAMENT_IDS.map((id) => (
-                      <option key={id} value={id}>
-                        {correctedFilaments[id].name}
-                      </option>
-                    ))}
-                  </select>
-                  <span
-                    className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
-                    style={{
-                      background: filamentDisplayColor(
-                        correctedFilaments[editingCorrected],
-                      ),
-                    }}
-                  />
-                </div>
+              <input
+                ref={profileInputRef}
+                type="file"
+                accept=".json,.chromasheet.json,application/json"
+                className="hidden"
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  e.target.value = ''
+                  if (f) void onUploadProfile(f)
+                }}
+              />
+              <div className="flex flex-col gap-2">
+                {calibrationMode ? (
+                  <>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className="flex-1"
+                        onClick={downloadCorrectedProfile}
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download profile
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="flex-1"
+                        onClick={applyCorrectedColors}
+                      >
+                        Apply to session
+                      </Button>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="w-full"
+                      onClick={resetCorrectedToMain}
+                    >
+                      Reset corrected
+                    </Button>
+                  </>
+                ) : (
+                  <>
+                    <div className="flex gap-2">
+                      <Button
+                        variant="default"
+                        size="sm"
+                        className="flex-1"
+                        onClick={onDownloadProfile}
+                      >
+                        <Download className="h-3.5 w-3.5" /> Download profile
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        className="flex-1"
+                        onClick={() => profileInputRef.current?.click()}
+                      >
+                        <Upload className="h-3.5 w-3.5" /> Upload profile
+                      </Button>
+                    </div>
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      className="w-full"
+                      onClick={onResetSettings}
+                    >
+                      Reset defaults
+                    </Button>
+                  </>
+                )}
               </div>
-              {(() => {
-                const id = editingCorrected
-                const f = correctedFilaments[id]
-                const main = filaments[id]
-                return (
-                  <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
-                    <div className="mb-2 flex items-center gap-2 text-[10px] text-[var(--color-fog)]">
-                      <span
-                        className="h-3 w-3 rounded-sm border border-white/20"
-                        style={{ background: filamentDisplayColor(main) }}
-                        title="Main setting"
-                      />
-                      Main
-                      <span className="mx-1 opacity-40">→</span>
-                      <span
-                        className="h-3 w-3 rounded-sm border border-white/20"
-                        style={{ background: filamentDisplayColor(f) }}
-                        title="Corrected"
-                      />
-                      Corrected
+              {settingsNote && (
+                <p className="mt-2 text-xs text-[var(--color-signal)]">
+                  {settingsNote}
+                </p>
+              )}
+            </section>
+  {calibrationMode ? (
+              <section className="rounded-xl border border-[var(--color-signal)]/40 bg-[var(--color-slate-panel)]/90 p-3">
+                <Label className="mb-2 block">Corrected colors</Label>
+                <p className="mb-2 text-xs text-[var(--color-fog)]">
+                  Edit live — the calibration preview updates instantly. Magenta
+                  stays where magenta was; only the look changes.
+                </p>
+                {(calWorking || showCalUpdateUi) && (
+                  <div className="mb-2">
+                    <div className="mb-1 flex justify-between text-[10px] text-[var(--color-mist)]">
+                      <span>
+                        {calWorking ? calBarLabel : 'Updating corrected preview…'}
+                      </span>
+                      <span>
+                        {calBarPct == null
+                          ? '…'
+                          : `${Math.round(calBarPct * 100)}%`}
+                      </span>
                     </div>
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['r', 'g', 'b'] as const).map((ch) => (
-                        <div key={ch}>
-                          <Label>{ch.toUpperCase()}</Label>
-                          <LiveNumberInput
-                            min={0}
-                            max={255}
-                            step={1}
-                            decimals={0}
-                            value={f.rgb[ch]}
-                            onValueChange={(v) =>
-                              updateCorrectedFilament(id, {
-                                rgb: { ...f.rgb, [ch]: v },
-                              })
-                            }
-                          />
-                        </div>
-                      ))}
-                    </div>
-                    <div className="mt-2">
-                      <Label htmlFor={`ctx-${id}`}>Transmission</Label>
-                      <LiveNumberInput
-                        id={`ctx-${id}`}
-                        min={0.01}
-                        max={0.99}
-                        step={0.01}
-                        decimals={2}
-                        value={f.transmission}
-                        onValueChange={(v) =>
-                          updateCorrectedFilament(id, { transmission: v })
-                        }
-                      />
-                      <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                        0.01 = nearly opaque · 0.99 = nearly clear
-                      </p>
+                    <div className="h-1 overflow-hidden rounded-full bg-[var(--color-slate-line)]">
+                      {calBarPct == null ? (
+                        <div className="cal-indeterminate h-full w-1/3 rounded-full bg-[var(--color-signal)]" />
+                      ) : (
+                        <div
+                          className="h-full bg-[var(--color-signal)] transition-all"
+                          style={{ width: `${Math.round(calBarPct * 100)}%` }}
+                        />
+                      )}
                     </div>
                   </div>
-                )
-              })()}
-            </section>
-          ) : (
-            <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+                )}
+                <div className="mb-2">
+                  <Label htmlFor="corrected-pick">Filament</Label>
+                  <div className="relative mt-1">
+                    <select
+                      id="corrected-pick"
+                      className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                      value={editingCorrected}
+                      onChange={(e) =>
+                        setEditingCorrected(e.target.value as FilamentId)
+                      }
+                    >
+                      {FILAMENT_IDS.map((id) => (
+                        <option key={id} value={id}>
+                          {correctedFilaments[id].name}
+                        </option>
+                      ))}
+                    </select>
+                    <span
+                      className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
+                      style={{
+                        background: filamentDisplayColor(
+                          correctedFilaments[editingCorrected],
+                        ),
+                      }}
+                    />
+                  </div>
+                </div>
+                {(() => {
+                  const id = editingCorrected
+                  const f = correctedFilaments[id]
+                  const main = filaments[id]
+                  return (
+                    <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
+                      <div className="mb-2 flex items-center gap-2 text-[10px] text-[var(--color-fog)]">
+                        <span
+                          className="h-3 w-3 rounded-sm border border-white/20"
+                          style={{ background: filamentDisplayColor(main) }}
+                          title="Main setting"
+                        />
+                        Main
+                        <span className="mx-1 opacity-40">→</span>
+                        <span
+                          className="h-3 w-3 rounded-sm border border-white/20"
+                          style={{ background: filamentDisplayColor(f) }}
+                          title="Corrected"
+                        />
+                        Corrected
+                      </div>
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['r', 'g', 'b'] as const).map((ch) => (
+                          <div key={ch}>
+                            <Label>{ch.toUpperCase()}</Label>
+                            <LiveNumberInput
+                              min={0}
+                              max={255}
+                              step={1}
+                              decimals={0}
+                              value={f.rgb[ch]}
+                              onValueChange={(v) =>
+                                updateCorrectedFilament(id, {
+                                  rgb: { ...f.rgb, [ch]: v },
+                                })
+                              }
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="mt-2">
+                        <Label htmlFor={`ctx-${id}`}>Transmission</Label>
+                        <LiveNumberInput
+                          id={`ctx-${id}`}
+                          min={0.01}
+                          max={0.99}
+                          step={0.01}
+                          decimals={2}
+                          value={f.transmission}
+                          onValueChange={(v) =>
+                            updateCorrectedFilament(id, { transmission: v })
+                          }
+                        />
+                        <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                          0.01 = nearly opaque · 0.99 = nearly clear
+                        </p>
+                      </div>
+                    </div>
+                  )
+                })()}
+              </section>
+            ) : (
+              <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
               <Label className="mb-2 block">Tune filaments</Label>
               <p className="mb-2 text-xs text-[var(--color-fog)]">
-                Pick a color to edit. Saved for next visit.
+                Pick a color to edit. Changes are kept for next visit.
               </p>
-              <div className="mb-2">
-                <Label htmlFor="filament-pick">Filament</Label>
-                <div className="relative mt-1">
-                  <select
-                    id="filament-pick"
-                    className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                    value={editingFilament}
-                    onChange={(e) =>
-                      setEditingFilament(e.target.value as FilamentId)
-                    }
-                  >
-                    {FILAMENT_IDS.map((id) => (
-                      <option key={id} value={id}>
-                        {filaments[id].name}
-                      </option>
-                    ))}
-                  </select>
-                  <span
-                    className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
-                    style={{
-                      background: filamentDisplayColor(
-                        filaments[editingFilament],
-                      ),
-                    }}
-                  />
-                </div>
-              </div>
-              {(() => {
-                const id = editingFilament
-                const f = filaments[id]
-                return (
-                  <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
-                    <div className="grid grid-cols-3 gap-2">
-                      {(['r', 'g', 'b'] as const).map((ch) => (
-                        <div key={ch}>
-                          <Label>{ch.toUpperCase()}</Label>
-                          <DeferredNumberInput
-                            min={0}
-                            max={255}
-                            step={1}
-                            decimals={0}
-                            value={f.rgb[ch]}
-                            onCommit={(v) =>
-                              updateFilament(id, {
-                                rgb: { ...f.rgb, [ch]: v },
-                              })
-                            }
-                          />
-                        </div>
+                <div className="mb-2">
+                  <Label htmlFor="filament-pick">Filament</Label>
+                  <div className="relative mt-1">
+                    <select
+                      id="filament-pick"
+                      className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
+                      value={editingFilament}
+                      onChange={(e) =>
+                        setEditingFilament(e.target.value as FilamentId)
+                      }
+                    >
+                      {FILAMENT_IDS.map((id) => (
+                        <option key={id} value={id}>
+                          {filaments[id].name}
+                        </option>
                       ))}
-                    </div>
-                    <div className="mt-2">
-                      <Label htmlFor={`tx-${id}`}>Transmission</Label>
-                      <DeferredNumberInput
-                        id={`tx-${id}`}
-                        min={0.01}
-                        max={0.99}
-                        step={0.01}
-                        decimals={2}
-                        value={f.transmission}
-                        onCommit={(v) =>
-                          updateFilament(id, { transmission: v })
-                        }
-                      />
-                      <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                        0.01 = nearly opaque · 0.99 = nearly clear
-                      </p>
-                    </div>
+                    </select>
+                    <span
+                      className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
+                      style={{
+                        background: filamentDisplayColor(
+                          filaments[editingFilament],
+                        ),
+                      }}
+                    />
                   </div>
-                )
-              })()}
-            </section>
+                </div>
+                {(() => {
+                  const id = editingFilament
+                  const f = filaments[id]
+                  return (
+                    <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
+                      <div className="grid grid-cols-3 gap-2">
+                        {(['r', 'g', 'b'] as const).map((ch) => (
+                          <div key={ch}>
+                            <Label>{ch.toUpperCase()}</Label>
+                            <DeferredNumberInput
+                              min={0}
+                              max={255}
+                              step={1}
+                              decimals={0}
+                              value={f.rgb[ch]}
+                              onCommit={(v) =>
+                                updateFilament(id, {
+                                  rgb: { ...f.rgb, [ch]: v },
+                                })
+                              }
+                            />
+                          </div>
+                        ))}
+                      </div>
+                      <div className="mt-2">
+                        <Label htmlFor={`tx-${id}`}>Transmission</Label>
+                        <DeferredNumberInput
+                          id={`tx-${id}`}
+                          min={0.01}
+                          max={0.99}
+                          step={0.01}
+                          decimals={2}
+                          value={f.transmission}
+                          onCommit={(v) =>
+                            updateFilament(id, { transmission: v })
+                          }
+                        />
+                        <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                          0.01 = nearly opaque · 0.99 = nearly clear
+                        </p>
+                      </div>
+                    </div>
+                  )
+                })()}
+              </section>
+            )}
+            </>
           )}
-
         </aside>
       </main>
     </div>
