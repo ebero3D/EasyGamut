@@ -743,7 +743,7 @@ export default function App() {
           <div className="absolute -left-20 top-0 h-28 w-28 rounded-full bg-[var(--color-signal)] blur-3xl" />
           <div className="absolute right-10 top-4 h-24 w-24 rounded-full bg-[var(--color-magenta-filament)] blur-3xl" />
         </div>
-        <div className="relative mx-auto flex max-w-[1600px] flex-col gap-2 px-5 py-4 md:flex-row md:items-start md:justify-between">
+        <div className="relative mx-auto flex max-w-[1600px] flex-col gap-2 px-5 py-4 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="font-display text-3xl font-extrabold tracking-tight text-white md:text-4xl">
               ChromaSheet
@@ -754,29 +754,7 @@ export default function App() {
               color-named 3MF for Bambu Studio, Orca, or PrusaSlicer.
             </p>
           </div>
-          <div className="flex flex-col items-stretch gap-2 md:items-end">
-            <Button
-              size="lg"
-              className="w-full shrink-0 md:w-auto"
-              disabled={
-                !meshes.length ||
-                exporting ||
-                status === 'solving' ||
-                calibrationMode
-              }
-              onClick={() => void onExport()}
-            >
-              {exporting ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Preparing 3MF…
-                </>
-              ) : (
-                <>
-                  <Download className="h-4 w-4" /> Download 3MF
-                </>
-              )}
-            </Button>
-            <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-fog)] md:justify-end">
+          <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-fog)] md:justify-end">
             {calibrationMode && (
               <span className="rounded-md border border-[var(--color-signal)]/50 bg-[var(--color-signal)]/15 px-2 py-1 text-[var(--color-signal)]">
                 Calibration mode
@@ -809,7 +787,6 @@ export default function App() {
                 Settings changed — recalculate
               </span>
             )}
-            </div>
           </div>
         </div>
 
@@ -961,6 +938,48 @@ export default function App() {
             )}
           </section>
 
+          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+            <Label className="mb-2 block">Download for your slicer</Label>
+            <p className="mb-2 text-xs text-[var(--color-fog)]">
+              Objects are named Cyan, Magenta, Yellow, Black, and White.
+            </p>
+            <Button
+              className="w-full"
+              size="lg"
+              disabled={
+                !meshes.length ||
+                exporting ||
+                status === 'solving' ||
+                calibrationMode
+              }
+              onClick={() => void onExport()}
+            >
+              {exporting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Preparing 3MF…
+                </>
+              ) : (
+                <>
+                  <Download className="h-4 w-4" /> Download 3MF
+                </>
+              )}
+            </Button>
+            {meshes.length > 0 && !calibrationMode && (
+              <ul className="mt-2 space-y-1 text-xs text-[var(--color-fog)]">
+                {meshes.map((m) => (
+                  <li key={m.name} className="flex items-center gap-2">
+                    <span
+                      className="h-2.5 w-2.5 rounded-sm"
+                      style={{
+                        background: filamentDisplayColor(filaments[m.filament]),
+                      }}
+                    />
+                    Object: {m.name}
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
         </aside>
 
         <section className="flex min-h-0 min-w-0 flex-col">
