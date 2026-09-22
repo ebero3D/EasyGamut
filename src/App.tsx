@@ -1,16 +1,25 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, Download, ImagePlus, Loader2, Target, Upload, X } from 'lucide-react'
+import {
+  Calculator,
+  Download,
+  FilePlus,
+  ImagePlus,
+  Loader2,
+  Target,
+  Upload,
+  X,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
-import { LiveNumberInput } from '@/components/ui/live-number-input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
+import { FilamentColorEditor } from '@/components/FilamentColorEditor'
+import { ProfileCreateDialog } from '@/components/ProfileCreateDialog'
 import {
   SheetPreview2D,
   type PreviewMode,
 } from '@/components/viewer/SheetPreview2D'
 import {
-  FILAMENT_IDS,
   type FilamentId,
   type FilamentProfile,
   filamentDisplayColor,
@@ -71,6 +80,10 @@ function initialProfileName(): string {
   return loadStoredProfile()?.name ?? ''
 }
 
+function initialHasActiveProfile(): boolean {
+  return Boolean(initialProfileName().trim())
+}
+
 function cloneFilaments(
   src: Record<FilamentId, FilamentProfile>,
 ): Record<FilamentId, FilamentProfile> {
@@ -87,11 +100,20 @@ export default function App() {
   const [whiteBackingLayers] = useState(boot.whiteBackingLayers)
   const [borderWidthMm, setBorderWidthMm] = useState(boot.borderWidthMm)
   const [borderRadiusMm, setBorderRadiusMm] = useState(boot.borderRadiusMm)
-  const [settingsNote, setSettingsNote] = useState<string | null>(null)
+  const [settingsNote, setSettingsNote] = useState<string | null>(() => {
+    const name = initialProfileName()
+    return name.trim()
+      ? `Loaded profile “${name.trim()}” from last session.`
+      : null
+  })
   const [editingFilament, setEditingFilament] = useState<FilamentId>('cyan')
   const [stale, setStale] = useState(false)
   const [calibrationMode, setCalibrationMode] = useState(false)
   const [rightPanel, setRightPanel] = useState<RightPanel>('controls')
+  const [creatingProfile, setCreatingProfile] = useState(false)
+  const [hasActiveProfile, setHasActiveProfile] = useState(
+    initialHasActiveProfile,
+  )
   const [calEntering, setCalEntering] = useState(false)
   const [calUpdating, setCalUpdating] = useState(false)
   /** Only show updating UI if refresh takes long enough to notice. */
@@ -346,6 +368,10 @@ export default function App() {
   }, [onUpload])
 
   const enterCalibrationMode = useCallback(async () => {
+    if (!hasActiveProfile) {
+      setSettingsNote('Load or create a profile before recalibrating.')
+      return
+    }
     try {
       setError(null)
       setCalEntering(true)
@@ -380,17 +406,18 @@ export default function App() {
       setCalMixLayers(mixLayers)
       setCalEntering(false)
       setSettingsNote(
-        'Calibration mode: tweak corrected colors until the preview matches your print, then save.',
+        'Recalibration: tweak corrected colors until the preview matches your print, then apply or download.',
       )
     } catch (e) {
       setError(
-        e instanceof Error ? e.message : 'Could not enter calibration mode.',
+        e instanceof Error ? e.message : 'Could not enter recalibration.',
       )
       setStatus('error')
       setCalibrationMode(false)
       setCalEntering(false)
     }
   }, [
+    hasActiveProfile,
     filaments,
     editingFilament,
     fileName,
@@ -475,11 +502,11 @@ export default function App() {
   const onDrop = useCallback(
     (e: React.DragEvent) => {
       e.preventDefault()
-      if (calibrationMode) return
+      if (calibrationMode || !hasActiveProfile) return
       const file = e.dataTransfer.files?.[0]
       if (file) void onUpload(file)
     },
-    [onUpload, calibrationMode],
+    [onUpload, calibrationMode, hasActiveProfile],
   )
 
   const updateFilament = (id: FilamentId, patch: Partial<FilamentProfile>) => {
@@ -532,11 +559,12 @@ export default function App() {
     persistReady.current = true
   }, [])
 
-  // Remember profile-related settings across sessions (last uploaded / edited).
+  // Remember profile-related settings across sessions (only while a profile is active).
   useEffect(() => {
     if (!persistReady.current) return
+    if (!hasActiveProfile || !profileName.trim()) return
     saveSettings(currentSettings, profileName)
-  }, [currentSettings, profileName])
+  }, [currentSettings, profileName, hasActiveProfile])
 
   const downloadProfileCard = useCallback(
     (settings: AppSettings, name?: string) => {
@@ -566,12 +594,39 @@ export default function App() {
       saveStoredProfile(card)
       applySettings(settings)
       setProfileName(name)
+      setHasActiveProfile(true)
       setCorrectedFilaments(cloneFilaments(settings.filaments))
-      setSettingsNote(`Loaded profile “${name}” — saved for next launch.`)
+      setSettingsNote(`Loaded profile “${name}”.`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load that profile.')
       setStatus('error')
     }
+  }
+
+  const finishCreateProfile = async (args: {
+    name: string
+    filaments: Record<FilamentId, FilamentProfile>
+  }) => {
+    setCreatingProfile(false)
+    const nextSettings: AppSettings = {
+      filaments: structuredClone(args.filaments),
+      firstLayer: DEFAULT_FIRST_LAYER,
+      pixelSizeMm,
+      layerHeightMm,
+      mixLayers,
+      whiteBackingLayers,
+      borderWidthMm,
+      borderRadiusMm,
+    }
+    applySettings(nextSettings)
+    setFilaments(nextSettings.filaments)
+    setCorrectedFilaments(cloneFilaments(nextSettings.filaments))
+    setProfileName(args.name)
+    setHasActiveProfile(true)
+    saveStoredProfile(buildProfileCard(nextSettings, args.name))
+    setSettingsNote(`Loaded profile “${args.name}”.`)
+    setRightPanel('controls')
+    await loadCalibrationWheel()
   }
 
   const applyCorrectedColors = () => {
@@ -606,15 +661,16 @@ export default function App() {
   const onResetSettings = () => {
     if (calibrationMode) return
     const ok = window.confirm(
-      'Reset all settings to defaults?\n\nThis restores stock filament colors, transmission, layer height, mix layer count, and border settings, and clears the saved profile.',
+      'Clear the loaded profile and restore stock defaults?\n\nThis removes the remembered profile from this app.',
     )
     if (!ok) return
     const d = structuredClone(DEFAULT_SETTINGS)
     clearSettings()
     applySettings(d)
     setProfileName('')
+    setHasActiveProfile(false)
     setCorrectedFilaments(cloneFilaments(d.filaments))
-    setSettingsNote('Restored defaults.')
+    setSettingsNote('No profile loaded.')
   }
 
   const SCALE_MIN = MIN_PRINT_MM
@@ -723,7 +779,16 @@ export default function App() {
     ? calGrid != null && calCells != null && calPredicted != null
     : (status === 'solving' || status === 'ready') && grid != null
   const canCalculate =
-    sourceImg != null && status !== 'solving' && !calibrationMode
+    hasActiveProfile &&
+    sourceImg != null &&
+    status !== 'solving' &&
+    !calibrationMode
+  const canRecalibrate =
+    hasActiveProfile &&
+    !calibrationMode &&
+    status !== 'solving' &&
+    status !== 'loading' &&
+    !calEntering
   const calWorking =
     calEntering || (calibrationMode && status === 'solving')
   // Header bar only for real work (open/solve) — not for instant corrected tweaks.
@@ -761,7 +826,7 @@ export default function App() {
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-fog)] md:justify-end">
             {calibrationMode && (
               <span className="rounded-md border border-[var(--color-signal)]/50 bg-[var(--color-signal)]/15 px-2 py-1 text-[var(--color-signal)]">
-                Calibration mode
+                Recalibration
               </span>
             )}
             <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
@@ -830,77 +895,101 @@ export default function App() {
         )}
       </header>
 
-      <main className="mx-auto grid max-w-[1600px] gap-4 px-5 py-4 lg:grid-cols-[250px_minmax(0,1fr)_270px] lg:items-start">
+      <main className="mx-auto grid max-w-[1600px] gap-4 px-5 py-4 lg:grid-cols-[270px_minmax(0,1fr)_270px] lg:items-start">
         <aside className="flex flex-col gap-4">
-          <section
-            className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3"
-            onDragOver={(e) => e.preventDefault()}
-            onDrop={onDrop}
-          >
-            <Label className="mb-2 block">Photo</Label>
-            <label
-              className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--color-slate-line)] bg-[var(--color-ink)]/60 px-3 py-4 text-center transition hover:border-[var(--color-signal)] ${calibrationMode ? 'pointer-events-none opacity-50' : ''}`}
+          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+            <Label className="mb-2 block">Profile</Label>
+            <p
+              className={`mb-3 text-xs leading-relaxed ${
+                hasActiveProfile
+                  ? 'text-[var(--color-signal)]'
+                  : 'text-[var(--color-warn)]'
+              }`}
             >
-              <ImagePlus className="h-6 w-6 text-[var(--color-signal)]" />
-              <span className="text-sm text-[var(--color-mist)]">
-                Upload PNG, JPG, or WebP
-              </span>
-              <input
-                type="file"
-                accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/bmp"
-                className="hidden"
-                disabled={calibrationMode}
-                onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  if (f) void onUpload(f)
-                }}
-              />
-            </label>
-            {fileName && (
-              <p className="mt-2 truncate text-xs text-[var(--color-fog)]">
-                {fileName}
-              </p>
-            )}
-            <Button
-              variant="secondary"
-              size="sm"
-              className="mt-2 w-full"
-              disabled={calibrationMode || status === 'loading'}
-              onClick={() => void loadCalibrationWheel()}
-            >
-              Use calibration wheel
-            </Button>
-            <Button
-              className="mt-2 w-full"
-              size="lg"
-              disabled={!canCalculate}
-              onClick={() => void runCalculate()}
-            >
-              {status === 'solving' && !calibrationMode ? (
+              {hasActiveProfile && profileName.trim()
+                ? `Loaded profile: ${profileName.trim()}`
+                : 'No profile loaded'}
+            </p>
+            <input
+              ref={profileInputRef}
+              type="file"
+              accept=".json,.chromasheet.json,application/json"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0]
+                e.target.value = ''
+                if (f) void onUploadProfile(f)
+              }}
+            />
+            <div className="flex flex-col gap-2">
+              <Button
+                className="w-full"
+                size="sm"
+                disabled={calibrationMode || creatingProfile}
+                onClick={() => setCreatingProfile(true)}
+              >
+                <FilePlus className="h-3.5 w-3.5" /> Create New Profile
+              </Button>
+              <Button
+                variant="secondary"
+                className="w-full"
+                size="sm"
+                disabled={calibrationMode || creatingProfile}
+                onClick={() => profileInputRef.current?.click()}
+              >
+                <Upload className="h-3.5 w-3.5" /> Load Profile
+              </Button>
+              {hasActiveProfile && (
                 <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Calculating…
-                </>
-              ) : (
-                <>
-                  <Calculator className="h-4 w-4" /> Calculate
+                  <Button
+                    variant="secondary"
+                    className="w-full"
+                    size="sm"
+                    disabled={calibrationMode}
+                    onClick={onDownloadProfile}
+                  >
+                    <Download className="h-3.5 w-3.5" /> Download profile
+                  </Button>
+                  <Button
+                    variant="ghost"
+                    className="w-full"
+                    size="sm"
+                    disabled={calibrationMode}
+                    onClick={onResetSettings}
+                  >
+                    Clear profile
+                  </Button>
                 </>
               )}
-            </Button>
+            </div>
+            {settingsNote && (
+              <p className="mt-2 text-xs text-[var(--color-signal)]">
+                {settingsNote}
+              </p>
+            )}
+          </section>
+
+          <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+            <Label className="mb-2 block">Recalibration</Label>
+            <p className="mb-2 text-[10px] leading-relaxed text-[var(--color-fog)]">
+              After printing the color wheel with your profile, open recalibration
+              and adjust corrected colors until the preview matches the print.
+            </p>
             {calibrationMode ? (
               <Button
                 variant="secondary"
                 size="sm"
-                className="mt-2 w-full"
+                className="w-full"
                 onClick={exitCalibrationMode}
               >
-                <X className="h-4 w-4" /> Exit calibration
+                <X className="h-4 w-4" /> Exit recalibration
               </Button>
             ) : (
               <Button
                 variant="secondary"
                 size="sm"
-                className="mt-2 w-full"
-                disabled={status === 'solving' || status === 'loading' || calEntering}
+                className="w-full"
+                disabled={!canRecalibrate}
                 onClick={() => void enterCalibrationMode()}
               >
                 {calEntering ? (
@@ -909,16 +998,20 @@ export default function App() {
                   </>
                 ) : (
                   <>
-                    <Target className="h-4 w-4" /> Calibration mode
+                    <Target className="h-4 w-4" /> Recalibrate
                   </>
                 )}
               </Button>
             )}
+            {!hasActiveProfile && (
+              <p className="mt-2 text-[10px] text-[var(--color-warn)]">
+                Load or create a profile first.
+              </p>
+            )}
             {calibrationMode && (
               <p className="mt-2 text-[10px] leading-relaxed text-[var(--color-fog)]">
-                Stacks stay fixed from your main filament settings. Corrected
-                colors only change how the preview looks — match your print,
-                then save.
+                Stacks stay fixed from your profile. Corrected colors only
+                change how the preview looks — match your print, then save.
               </p>
             )}
             {calibrationMode && (
@@ -940,6 +1033,99 @@ export default function App() {
                 )}
               </div>
             )}
+            {calibrationMode && (
+              <div className="mt-2 flex flex-col gap-2">
+                <Button
+                  variant="default"
+                  size="sm"
+                  className="w-full"
+                  onClick={downloadCorrectedProfile}
+                >
+                  <Download className="h-3.5 w-3.5" /> Download corrected
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  onClick={applyCorrectedColors}
+                >
+                  Apply to profile
+                </Button>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  className="w-full"
+                  onClick={resetCorrectedToMain}
+                >
+                  Reset corrected
+                </Button>
+              </div>
+            )}
+          </section>
+
+          <section
+            className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3"
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={onDrop}
+          >
+            <Label className="mb-2 block">Photo</Label>
+            <label
+              className={`flex cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border border-dashed border-[var(--color-slate-line)] bg-[var(--color-ink)]/60 px-3 py-4 text-center transition hover:border-[var(--color-signal)] ${calibrationMode || !hasActiveProfile ? 'pointer-events-none opacity-50' : ''}`}
+            >
+              <ImagePlus className="h-6 w-6 text-[var(--color-signal)]" />
+              <span className="text-sm text-[var(--color-mist)]">
+                Upload PNG, JPG, or WebP
+              </span>
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/jpg,image/webp,image/gif,image/bmp"
+                className="hidden"
+                disabled={calibrationMode || !hasActiveProfile}
+                onChange={(e) => {
+                  const f = e.target.files?.[0]
+                  if (f) void onUpload(f)
+                }}
+              />
+            </label>
+            {fileName && (
+              <p className="mt-2 truncate text-xs text-[var(--color-fog)]">
+                {fileName}
+              </p>
+            )}
+            <Button
+              variant="secondary"
+              size="sm"
+              className="mt-2 w-full"
+              disabled={
+                calibrationMode ||
+                !hasActiveProfile ||
+                status === 'loading'
+              }
+              onClick={() => void loadCalibrationWheel()}
+            >
+              Use calibration wheel
+            </Button>
+            <Button
+              className="mt-2 w-full"
+              size="lg"
+              disabled={!canCalculate}
+              onClick={() => void runCalculate()}
+            >
+              {status === 'solving' && !calibrationMode ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" /> Calculating…
+                </>
+              ) : (
+                <>
+                  <Calculator className="h-4 w-4" /> Calculate
+                </>
+              )}
+            </Button>
+            {!hasActiveProfile && (
+              <p className="mt-2 text-[10px] text-[var(--color-warn)]">
+                Create or load a profile before calculating.
+              </p>
+            )}
           </section>
 
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
@@ -955,7 +1141,8 @@ export default function App() {
                 !meshes.length ||
                 exporting ||
                 status === 'solving' ||
-                calibrationMode
+                calibrationMode ||
+                !hasActiveProfile
               }
               onClick={() => void onExport()}
             >
@@ -998,10 +1185,14 @@ export default function App() {
             {status === 'idle' && !sourceImg && (
               <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-center">
                 <p className="font-display text-xl font-bold text-white">
-                  Start with a photo
+                  {hasActiveProfile
+                    ? 'Start with a photo'
+                    : 'Start with a profile'}
                 </p>
                 <p className="max-w-sm text-xs text-[var(--color-fog)]">
-                  Upload an image, adjust settings, then press Calculate.
+                  {hasActiveProfile
+                    ? 'Upload an image or use the calibration wheel, then press Calculate.'
+                    : 'Create a new profile or load an existing one before calculating.'}
                 </p>
               </div>
             )}
@@ -1011,7 +1202,9 @@ export default function App() {
                   Ready to calculate
                 </p>
                 <p className="max-w-sm text-xs text-[var(--color-fog)]">
-                  Press Calculate to build the CMYBW mix preview.
+                  {hasActiveProfile
+                    ? 'Press Calculate to build the CMYBW mix preview.'
+                    : 'Load or create a profile, then press Calculate.'}
                 </p>
               </div>
             )}
@@ -1068,7 +1261,7 @@ export default function App() {
               }`}
               onClick={() => setRightPanel('profile')}
             >
-              Profile & colors
+              Filament colors
             </button>
           </div>
 
@@ -1259,305 +1452,84 @@ export default function App() {
             </>
           ) : (
             <>
-            <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-              <Label className="mb-2 block">Settings profiles</Label>
-              {!calibrationMode && (
-                <div className="mb-2">
-                  <Label htmlFor="profile-name">Profile name</Label>
-                  <input
-                    id="profile-name"
-                    className="mt-1 flex h-9 w-full rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                    placeholder="From upload file name"
-                    value={profileName}
-                    onChange={(e) => setProfileName(e.target.value)}
-                  />
-                  <p className="mt-1 text-xs text-[var(--color-fog)]">
-                    Uploads use the file name as the profile name. On the
-                    desktop app, the last loaded profile is stored in local app
-                    data and restored on next launch.
+              {calibrationMode ? (
+                <section className="rounded-xl border border-[var(--color-signal)]/40 bg-[var(--color-slate-panel)]/90 p-3">
+                  <Label className="mb-2 block">Corrected colors</Label>
+                  <p className="mb-2 text-xs text-[var(--color-fog)]">
+                    Edit live — the recalibration preview updates instantly.
+                    Only the look changes; stacks stay fixed.
                   </p>
-                </div>
-              )}
-              <input
-                ref={profileInputRef}
-                type="file"
-                accept=".json,.chromasheet.json,application/json"
-                className="hidden"
-                onChange={(e) => {
-                  const f = e.target.files?.[0]
-                  e.target.value = ''
-                  if (f) void onUploadProfile(f)
-                }}
-              />
-              <div className="flex flex-col gap-2">
-                {calibrationMode ? (
-                  <>
-                    <div className="flex gap-2">
-                      <Button
-                        variant="default"
-                        size="sm"
-                        className="flex-1"
-                        onClick={downloadCorrectedProfile}
-                      >
-                        <Download className="h-3.5 w-3.5" /> Download profile
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="flex-1"
-                        onClick={applyCorrectedColors}
-                      >
-                        Apply to session
-                      </Button>
+                  {(calWorking || showCalUpdateUi) && (
+                    <div className="mb-2">
+                      <div className="mb-1 flex justify-between text-[10px] text-[var(--color-mist)]">
+                        <span>
+                          {calWorking
+                            ? calBarLabel
+                            : 'Updating corrected preview…'}
+                        </span>
+                        <span>
+                          {calBarPct == null
+                            ? '…'
+                            : `${Math.round(calBarPct * 100)}%`}
+                        </span>
+                      </div>
+                      <div className="h-1 overflow-hidden rounded-full bg-[var(--color-slate-line)]">
+                        {calBarPct == null ? (
+                          <div className="cal-indeterminate h-full w-1/3 rounded-full bg-[var(--color-signal)]" />
+                        ) : (
+                          <div
+                            className="h-full bg-[var(--color-signal)] transition-all"
+                            style={{
+                              width: `${Math.round(calBarPct * 100)}%`,
+                            }}
+                          />
+                        )}
+                      </div>
                     </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="w-full"
-                      onClick={resetCorrectedToMain}
-                    >
-                      Reset corrected
-                    </Button>
-                  </>
-                ) : (
-                  <>
-                    <div className="flex gap-2">
-                      <Button
-                        variant="default"
-                        size="sm"
-                        className="flex-1"
-                        onClick={onDownloadProfile}
-                      >
-                        <Download className="h-3.5 w-3.5" /> Download profile
-                      </Button>
-                      <Button
-                        variant="secondary"
-                        size="sm"
-                        className="flex-1"
-                        onClick={() => profileInputRef.current?.click()}
-                      >
-                        <Upload className="h-3.5 w-3.5" /> Upload profile
-                      </Button>
-                    </div>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      className="w-full"
-                      onClick={onResetSettings}
-                    >
-                      Reset defaults
-                    </Button>
-                  </>
-                )}
-              </div>
-              {settingsNote && (
-                <p className="mt-2 text-xs text-[var(--color-signal)]">
-                  {settingsNote}
-                </p>
-              )}
-            </section>
-  {calibrationMode ? (
-              <section className="rounded-xl border border-[var(--color-signal)]/40 bg-[var(--color-slate-panel)]/90 p-3">
-                <Label className="mb-2 block">Corrected colors</Label>
-                <p className="mb-2 text-xs text-[var(--color-fog)]">
-                  Edit live — the calibration preview updates instantly. Magenta
-                  stays where magenta was; only the look changes.
-                </p>
-                {(calWorking || showCalUpdateUi) && (
-                  <div className="mb-2">
-                    <div className="mb-1 flex justify-between text-[10px] text-[var(--color-mist)]">
-                      <span>
-                        {calWorking ? calBarLabel : 'Updating corrected preview…'}
-                      </span>
-                      <span>
-                        {calBarPct == null
-                          ? '…'
-                          : `${Math.round(calBarPct * 100)}%`}
-                      </span>
-                    </div>
-                    <div className="h-1 overflow-hidden rounded-full bg-[var(--color-slate-line)]">
-                      {calBarPct == null ? (
-                        <div className="cal-indeterminate h-full w-1/3 rounded-full bg-[var(--color-signal)]" />
-                      ) : (
-                        <div
-                          className="h-full bg-[var(--color-signal)] transition-all"
-                          style={{ width: `${Math.round(calBarPct * 100)}%` }}
-                        />
-                      )}
-                    </div>
-                  </div>
-                )}
-                <div className="mb-2">
-                  <Label htmlFor="corrected-pick">Filament</Label>
-                  <div className="relative mt-1">
-                    <select
-                      id="corrected-pick"
-                      className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                      value={editingCorrected}
-                      onChange={(e) =>
-                        setEditingCorrected(e.target.value as FilamentId)
-                      }
-                    >
-                      {FILAMENT_IDS.map((id) => (
-                        <option key={id} value={id}>
-                          {correctedFilaments[id].name}
-                        </option>
-                      ))}
-                    </select>
-                    <span
-                      className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
-                      style={{
-                        background: filamentDisplayColor(
-                          correctedFilaments[editingCorrected],
-                        ),
-                      }}
+                  )}
+                  <FilamentColorEditor
+                    idPrefix="corrected"
+                    filaments={correctedFilaments}
+                    editingId={editingCorrected}
+                    onEditingIdChange={setEditingCorrected}
+                    onUpdate={updateCorrectedFilament}
+                  />
+                </section>
+              ) : (
+                <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
+                  <Label className="mb-2 block">Tune filaments</Label>
+                  <p className="mb-2 text-xs text-[var(--color-fog)]">
+                    {hasActiveProfile
+                      ? 'Fine-tune the loaded profile colors. For print matching, use Recalibration after the color wheel.'
+                      : 'Create or load a profile to edit filament colors.'}
+                  </p>
+                  {hasActiveProfile ? (
+                    <FilamentColorEditor
+                      idPrefix="main"
+                      filaments={filaments}
+                      editingId={editingFilament}
+                      onEditingIdChange={setEditingFilament}
+                      onUpdate={updateFilament}
                     />
-                  </div>
-                </div>
-                {(() => {
-                  const id = editingCorrected
-                  const f = correctedFilaments[id]
-                  const main = filaments[id]
-                  return (
-                    <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
-                      <div className="mb-2 flex items-center gap-2 text-[10px] text-[var(--color-fog)]">
-                        <span
-                          className="h-3 w-3 rounded-sm border border-white/20"
-                          style={{ background: filamentDisplayColor(main) }}
-                          title="Main setting"
-                        />
-                        Main
-                        <span className="mx-1 opacity-40">→</span>
-                        <span
-                          className="h-3 w-3 rounded-sm border border-white/20"
-                          style={{ background: filamentDisplayColor(f) }}
-                          title="Corrected"
-                        />
-                        Corrected
-                      </div>
-                      <div className="grid grid-cols-3 gap-2">
-                        {(['r', 'g', 'b'] as const).map((ch) => (
-                          <div key={ch}>
-                            <Label>{ch.toUpperCase()}</Label>
-                            <LiveNumberInput
-                              min={0}
-                              max={255}
-                              step={1}
-                              decimals={0}
-                              value={f.rgb[ch]}
-                              onValueChange={(v) =>
-                                updateCorrectedFilament(id, {
-                                  rgb: { ...f.rgb, [ch]: v },
-                                })
-                              }
-                            />
-                          </div>
-                        ))}
-                      </div>
-                      <div className="mt-2">
-                        <Label htmlFor={`ctx-${id}`}>Transmission</Label>
-                        <LiveNumberInput
-                          id={`ctx-${id}`}
-                          min={0.01}
-                          max={0.99}
-                          step={0.01}
-                          decimals={2}
-                          value={f.transmission}
-                          onValueChange={(v) =>
-                            updateCorrectedFilament(id, { transmission: v })
-                          }
-                        />
-                        <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                          0.01 = nearly opaque · 0.99 = nearly clear
-                        </p>
-                      </div>
-                    </div>
-                  )
-                })()}
-              </section>
-            ) : (
-              <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
-              <Label className="mb-2 block">Tune filaments</Label>
-              <p className="mb-2 text-xs text-[var(--color-fog)]">
-                Pick a color to edit. Changes are kept for next visit.
-              </p>
-                <div className="mb-2">
-                  <Label htmlFor="filament-pick">Filament</Label>
-                  <div className="relative mt-1">
-                    <select
-                      id="filament-pick"
-                      className="flex h-10 w-full appearance-none rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)] px-3 pr-9 text-sm text-[var(--color-mist)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--color-signal)]"
-                      value={editingFilament}
-                      onChange={(e) =>
-                        setEditingFilament(e.target.value as FilamentId)
-                      }
-                    >
-                      {FILAMENT_IDS.map((id) => (
-                        <option key={id} value={id}>
-                          {filaments[id].name}
-                        </option>
-                      ))}
-                    </select>
-                    <span
-                      className="pointer-events-none absolute right-9 top-1/2 h-3 w-3 -translate-y-1/2 rounded-sm border border-white/20"
-                      style={{
-                        background: filamentDisplayColor(
-                          filaments[editingFilament],
-                        ),
-                      }}
-                    />
-                  </div>
-                </div>
-                {(() => {
-                  const id = editingFilament
-                  const f = filaments[id]
-                  return (
-                    <div className="rounded-lg border border-[var(--color-slate-line)] bg-[var(--color-ink)]/40 p-3">
-                      <div className="grid grid-cols-3 gap-2">
-                        {(['r', 'g', 'b'] as const).map((ch) => (
-                          <div key={ch}>
-                            <Label>{ch.toUpperCase()}</Label>
-                            <DeferredNumberInput
-                              min={0}
-                              max={255}
-                              step={1}
-                              decimals={0}
-                              value={f.rgb[ch]}
-                              onCommit={(v) =>
-                                updateFilament(id, {
-                                  rgb: { ...f.rgb, [ch]: v },
-                                })
-                              }
-                            />
-                          </div>
-                        ))}
-                      </div>
-                      <div className="mt-2">
-                        <Label htmlFor={`tx-${id}`}>Transmission</Label>
-                        <DeferredNumberInput
-                          id={`tx-${id}`}
-                          min={0.01}
-                          max={0.99}
-                          step={0.01}
-                          decimals={2}
-                          value={f.transmission}
-                          onCommit={(v) =>
-                            updateFilament(id, { transmission: v })
-                          }
-                        />
-                        <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                          0.01 = nearly opaque · 0.99 = nearly clear
-                        </p>
-                      </div>
-                    </div>
-                  )
-                })()}
-              </section>
-            )}
+                  ) : (
+                    <p className="text-xs text-[var(--color-warn)]">
+                      No profile loaded.
+                    </p>
+                  )}
+                </section>
+              )}
             </>
           )}
         </aside>
       </main>
+
+      <ProfileCreateDialog
+        open={creatingProfile}
+        onDismiss={() => setCreatingProfile(false)}
+        onComplete={(args) => {
+          void finishCreateProfile(args)
+        }}
+      />
     </div>
   )
 }
