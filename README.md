@@ -47,8 +47,9 @@ The 3MF objects are named **Cyan**, **Magenta**, **Yellow**, **Black**, and **Wh
 - **2 white backing layers on top** — still in Layer slide / 3MF; **ignored in Expected output**
 - Thin **black border** with rounded corners
 - Default **layer height** 0.12 mm (total thickness = layers × height)
-- One color cell per image pixel when the print can resolve it (smallest cell **0.1×0.1 mm**); physical pixel size = print size ÷ pixel count. Longest edge up to **400 mm**
-- Photos denser than 0.1 mm at your print size are sampled only down to that printable density (not an arbitrary quality cut)
+- One color cell per image pixel when the print can resolve it (smallest cell **0.3×0.3 mm**, Arachne-friendly for a 0.4 mm nozzle); physical pixel size = print size ÷ pixel count. Longest edge up to **400 mm**
+- Photos denser than 0.3 mm at your print size are sampled only down to that printable density. After solving, islands smaller than that feature size are merged into neighboring filaments so the slicer is not flooded with single-cell dots
+- A finer **0.2 mm** floor is reserved in code for a future 0.2 mm nozzle workflow (no UI toggle)
 - Settings profiles download as `.chromasheet.json` cards you can upload later (version your calibrations)
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print

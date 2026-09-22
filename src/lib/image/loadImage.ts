@@ -48,16 +48,29 @@ export const MIN_PRINT_MM = 20
 export const DEFAULT_PRINT_LONG_SIDE_MM = 200
 
 /**
- * Smallest color cell we treat as printable detail (0.1 × 0.1 mm).
- * Source pixels finer than this at the chosen print size are sampled down
- * to this density — so you keep full printable image quality, not less.
+ * Smallest printable color feature in XY (Arachne-friendly).
+ * Sized for a 0.4 mm nozzle (~0.3 mm min line). For a future 0.2 mm nozzle,
+ * drop toward ~0.2 mm — keep the constant in one place, no UI required.
  */
-export const MIN_MEANINGFUL_CELL_MM = 0.1
+export const MIN_PRINTABLE_FEATURE_MM = 0.3
+
+/**
+ * Smallest color cell we sample to at the chosen print size.
+ * Matches {@link MIN_PRINTABLE_FEATURE_MM} so we do not invent sub-extrusion
+ * detail the slicer cannot keep.
+ */
+export const MIN_MEANINGFUL_CELL_MM = MIN_PRINTABLE_FEATURE_MM
+
+/**
+ * Finer floor reserved for a 0.2 mm nozzle workflow later.
+ * Not used by default; swap into MIN_PRINTABLE_FEATURE_MM when ready.
+ */
+export const MIN_PRINTABLE_FEATURE_MM_FINE_NOZZLE = 0.2
 
 /**
  * Hard ceiling so Calculate + 3MF stay inside browser memory. With greedy
  * meshing this still supports a large high-detail sheet (up to ~1000²,
- * i.e. a 100×100 mm print at 0.1 mm pixels).
+ * i.e. ~300×300 mm at 0.3 mm cells).
  */
 export const MAX_GRID_CELLS = 1_000_000
 

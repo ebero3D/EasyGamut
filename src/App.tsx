@@ -281,6 +281,7 @@ export default function App() {
           type: 'solve',
           pixels: nextGrid.pixels,
           width: nextGrid.width,
+          cellMm: nextGrid.cellMm,
           mixLayers,
           whiteBackingLayers,
           firstLayer,

@@ -2,6 +2,7 @@
 import { optimizeLayerSwaps } from '../lib/color/layerOptimize'
 import type { FilamentId, FilamentProfile, Rgb } from '../lib/color/filaments'
 import type { FirstLayerSettings } from '../lib/color/firstLayer'
+import { consolidateCellStacks } from '../lib/geometry/consolidate'
 import { solveGrid, type CellSolveResult } from '../lib/color/stackSolver'
 
 export interface WorkerRequest {
@@ -9,6 +10,8 @@ export interface WorkerRequest {
   pixels: Rgb[]
   /** Grid width — enables error-diffusion dithering across the sheet. */
   width: number
+  /** Physical cell size in mm — drives min-feature island cleanup. */
+  cellMm: number
   mixLayers: number
   whiteBackingLayers: number
   firstLayer: FirstLayerSettings
@@ -57,7 +60,16 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       msg.whiteBackingLayers,
     )
 
-    const result: WorkerResult = { type: 'result', cells: optimized }
+    const height = Math.max(1, Math.round(msg.pixels.length / msg.width))
+    const consolidated = consolidateCellStacks(
+      optimized,
+      msg.width,
+      height,
+      msg.cellMm,
+      msg.filaments,
+    )
+
+    const result: WorkerResult = { type: 'result', cells: consolidated }
     self.postMessage(result)
   } catch (err) {
     const error: WorkerError = {
