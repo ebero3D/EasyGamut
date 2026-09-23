@@ -4,6 +4,7 @@ import type { FilamentId, FilamentProfile, Rgb } from '../lib/color/filaments'
 import type { FirstLayerSettings } from '../lib/color/firstLayer'
 import { consolidateCellStacks } from '../lib/geometry/consolidate'
 import { solveGrid, type CellSolveResult } from '../lib/color/stackSolver'
+import { MIN_PRINTABLE_FEATURE_MM } from '../lib/image/loadImage'
 
 export interface WorkerRequest {
   type: 'solve'
@@ -13,7 +14,9 @@ export interface WorkerRequest {
   /** Physical cell size in mm — drives min-feature island cleanup. */
   cellMm: number
   mixLayers: number
-  whiteBackingLayers: number
+  blackBackingLayers: number
+  /** Smallest color island kept after solve (mm). */
+  minColorPieceMm?: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>
 }
@@ -43,7 +46,7 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       msg.pixels,
       {
         mixLayers: msg.mixLayers,
-        whiteBackingLayers: msg.whiteBackingLayers,
+        blackBackingLayers: msg.blackBackingLayers,
         firstLayer: msg.firstLayer,
         filaments: msg.filaments,
         width: msg.width,
@@ -57,7 +60,7 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
     const optimized = optimizeLayerSwaps(
       cells,
       msg.filaments,
-      msg.whiteBackingLayers,
+      msg.blackBackingLayers,
     )
 
     const height = Math.max(1, Math.round(msg.pixels.length / msg.width))
@@ -67,6 +70,7 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       height,
       msg.cellMm,
       msg.filaments,
+      msg.minColorPieceMm ?? MIN_PRINTABLE_FEATURE_MM,
     )
 
     const result: WorkerResult = { type: 'result', cells: consolidated }

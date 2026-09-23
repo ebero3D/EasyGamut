@@ -203,6 +203,7 @@ export function chooseGridSize(
   sourceH: number,
   widthMm: number,
   heightMm: number,
+  minFeatureMm: number = MIN_MEANINGFUL_CELL_MM,
 ): {
   width: number
   height: number
@@ -212,8 +213,9 @@ export function chooseGridSize(
   let height = Math.max(1, sourceH)
   let limitedFrom: ImageGrid['limitedFrom']
 
-  const printCapW = Math.max(1, Math.floor(widthMm / MIN_MEANINGFUL_CELL_MM))
-  const printCapH = Math.max(1, Math.floor(heightMm / MIN_MEANINGFUL_CELL_MM))
+  const floorMm = Math.max(0.15, minFeatureMm)
+  const printCapW = Math.max(1, Math.floor(widthMm / floorMm))
+  const printCapH = Math.max(1, Math.floor(heightMm / floorMm))
   if (width > printCapW || height > printCapH) {
     const scale = Math.min(printCapW / width, printCapH / height, 1)
     width = Math.max(1, Math.round(sourceW * scale))
@@ -281,6 +283,7 @@ export function resampleToGrid(
   img: HTMLImageElement,
   widthMm: number,
   pixelSizeMm: number,
+  minColorPieceMm: number = MIN_MEANINGFUL_CELL_MM,
 ): ImageGrid {
   const sourceWidthPx = img.naturalWidth
   const sourceHeightPx = img.naturalHeight
@@ -297,6 +300,7 @@ export function resampleToGrid(
       sourceHeightPx,
       clampedW,
       heightMm,
+      minColorPieceMm,
     )
     const gridW = chosen.width
     const gridH = chosen.height
@@ -317,7 +321,7 @@ export function resampleToGrid(
   }
 
   // --- Adjustable pixel-size path (revert: set USE_ADJUSTABLE_PIXEL_SIZE true) ---
-  const cellMm = Math.max(0.2, pixelSizeMm)
+  const cellMm = Math.max(minColorPieceMm, pixelSizeMm)
   let gridW = Math.max(1, Math.round(clampedW / cellMm))
   let gridH = Math.max(1, Math.round(heightMm / cellMm))
 

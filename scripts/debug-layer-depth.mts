@@ -143,7 +143,7 @@ console.log('\n=== H3: atlas near-white rate & avg chroma by depth ===')
 for (const layers of [5, 8, 10, 12]) {
   const solved = solveGrid(small, {
     mixLayers: layers,
-    whiteBackingLayers: 2,
+    blackBackingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
   })
@@ -195,7 +195,7 @@ for (let y = Math.floor(nh * 0.75); y < nh; y++) {
 for (const layers of [5, 12]) {
   const solved = solveGrid(lightTargets, {
     mixLayers: layers,
-    whiteBackingLayers: 2,
+    blackBackingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
   })

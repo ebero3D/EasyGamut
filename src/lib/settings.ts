@@ -1,5 +1,7 @@
 import {
+  DEFAULT_BLACK_BACKING_LAYERS,
   DEFAULT_FILAMENTS,
+  equivalentBlackBackingLayers,
   FILAMENT_IDS,
   MIX_FILAMENT_IDS,
   type FilamentId,
@@ -9,6 +11,7 @@ import {
   DEFAULT_FIRST_LAYER,
   type FirstLayerSettings,
 } from './color/firstLayer'
+import { MIN_PRINTABLE_FEATURE_MM } from './image/loadImage'
 
 /** @deprecated Old repeat-based UI; kept for reading legacy profile cards. */
 export const LAYERS_PER_PATTERN = 5
@@ -23,6 +26,10 @@ export const MIN_MIX_LAYERS = 1
 export const MAX_MIX_LAYERS = 40
 export const DEFAULT_MIX_LAYERS = 10
 
+export const MIN_COLOR_PIECE_MM = 0.2
+export const MAX_COLOR_PIECE_MM = 2
+export const DEFAULT_COLOR_PIECE_MM = MIN_PRINTABLE_FEATURE_MM
+
 export interface AppSettings {
   filaments: Record<FilamentId, FilamentProfile>
   firstLayer: FirstLayerSettings
@@ -32,9 +39,20 @@ export interface AppSettings {
   layerHeightMm: number
   /** Number of CMYBW mix layers (free mix; any counts summing to this). */
   mixLayers: number
-  whiteBackingLayers: number
+  /**
+   * Opaque black back-panel layers on top of the color mix.
+   * Default matches the opacity of four stock white layers.
+   */
+  blackBackingLayers: number
+  /** Outward frame thickness beyond the photo edges. */
   borderWidthMm: number
+  /** Outer corner radius cut into the frame silhouette. */
   borderRadiusMm: number
+  /**
+   * Smallest color island kept after solve (mm). Specks at or below this
+   * are merged into neighbors; also floors printable sampling density.
+   */
+  minColorPieceMm: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -43,11 +61,10 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pixelSizeMm: 1,
   layerHeightMm: 0.12,
   mixLayers: DEFAULT_MIX_LAYERS,
-  whiteBackingLayers: 2,
-  /** Outward frame thickness beyond the photo edges. */
+  blackBackingLayers: DEFAULT_BLACK_BACKING_LAYERS,
   borderWidthMm: 3,
-  /** Outer corner radius cut into the frame silhouette. */
   borderRadiusMm: 2,
+  minColorPieceMm: DEFAULT_COLOR_PIECE_MM,
 }
 
 const STORAGE_KEY = 'chromasheet.settings.v3'
@@ -193,7 +210,7 @@ export interface SettingsProfileCard {
 
 /** Human-readable list of what a profile card stores. */
 export const PROFILE_CONTENTS_HINT =
-  'Filament colors & transmission, layer height, mix layer count, border, and related print settings.'
+  'Filament colors & transmission, layer height, mix layers, black back panel, frame, min color piece, and related print settings.'
 
 function resolveMixLayers(parsed: Record<string, unknown>): number {
   if (parsed.mixLayers != null && Number.isFinite(Number(parsed.mixLayers))) {
@@ -240,13 +257,33 @@ export function parseAppSettings(raw: unknown): AppSettings {
       0.4,
     ),
     mixLayers: resolveMixLayers(parsed),
-    whiteBackingLayers: clamp(
-      Math.round(Number(parsed.whiteBackingLayers ?? 2)),
-      1,
-      4,
-    ),
+    blackBackingLayers: (() => {
+      if (
+        parsed.blackBackingLayers != null &&
+        Number.isFinite(Number(parsed.blackBackingLayers))
+      ) {
+        return clamp(Math.round(Number(parsed.blackBackingLayers)), 1, 6)
+      }
+      // Legacy white back panel → opacity-matched black count.
+      if (
+        parsed.whiteBackingLayers != null &&
+        Number.isFinite(Number(parsed.whiteBackingLayers))
+      ) {
+        return clamp(
+          equivalentBlackBackingLayers(Number(parsed.whiteBackingLayers)),
+          1,
+          6,
+        )
+      }
+      return DEFAULT_BLACK_BACKING_LAYERS
+    })(),
     borderWidthMm: clamp(Number(parsed.borderWidthMm ?? 3), 0, 12),
     borderRadiusMm: clamp(Number(parsed.borderRadiusMm ?? 2), 0, 40),
+    minColorPieceMm: clamp(
+      Number(parsed.minColorPieceMm ?? DEFAULT_COLOR_PIECE_MM),
+      MIN_COLOR_PIECE_MM,
+      MAX_COLOR_PIECE_MM,
+    ),
   }
 }
 

@@ -22,7 +22,7 @@ export interface SheetBuildInput {
   cellMm: number
   cells: CellSolveResult[]
   mixLayers: number
-  whiteBackingLayers: number
+  blackBackingLayers: number
   totalThicknessMm: number
   borderWidthMm: number
   borderRadiusMm: number
@@ -206,13 +206,13 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     cellMm,
     cells,
     mixLayers,
-    whiteBackingLayers,
+    blackBackingLayers,
     totalThicknessMm,
     borderWidthMm,
     borderRadiusMm,
   } = input
 
-  const totalLayers = mixLayers + whiteBackingLayers
+  const totalLayers = mixLayers + blackBackingLayers
   const layerH = totalThicknessMm / totalLayers
   const frame = buildSheetFrameLayout(
     width,
@@ -253,7 +253,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
       for (let z = 0; z < totalLayers; z++) {
         let fil: FilamentId
         if (role === 'border') fil = 'black'
-        else if (z >= mixLayers) fil = 'white'
+        else if (z >= mixLayers) fil = 'black'
         else {
           const fromStack = stack?.[z]
           fil = isFilamentId(fromStack) ? fromStack : 'white'
@@ -367,7 +367,7 @@ export const TEMPLATES: TemplateInfo[] = [
     id: 'thin-sheet',
     label: 'Thin sheet',
     description:
-      'Solid multicolor panel with white backing and outward black frame.',
+      'Solid multicolor panel with black back panel and outward black frame.',
   },
   {
     id: 'needlepoint',

@@ -45,18 +45,18 @@ const profile = {
     pixelSizeMm: 1,
     layerHeightMm: 0.12,
     mixLayers: 14,
-    whiteBackingLayers: 2,
+    blackBackingLayers: 2,
     borderWidthMm: 1.2,
     borderRadiusMm: 3,
+    minColorPieceMm: 0.3,
   },
 }
 
 const browser = await chromium.launch({ headless: true })
 const page = await browser.newPage()
 await page.goto('http://127.0.0.1:43123/', { waitUntil: 'networkidle' })
-
-await page.getByRole('button', { name: 'Profile' }).click()
-await page.waitForTimeout(300)
+await page.evaluate(() => localStorage.clear())
+await page.reload({ waitUntil: 'networkidle' })
 
 const fileName = 'Bambu-X1C-v3.chromasheet.json'
 await page.locator('input[type="file"][accept*="chromasheet"]').setInputFiles({
@@ -66,10 +66,10 @@ await page.locator('input[type="file"][accept*="chromasheet"]').setInputFiles({
 })
 await page.waitForTimeout(500)
 
-const nameVal = await page.locator('#profile-name').inputValue()
-console.log('profile name after upload:', nameVal)
-if (nameVal !== 'Bambu-X1C-v3') {
-  throw new Error(`Expected Bambu-X1C-v3, got ${nameVal}`)
+const status = await page.locator('text=Loaded profile:').first().textContent()
+console.log('profile status after upload:', status)
+if (!status?.includes('Bambu-X1C-v3')) {
+  throw new Error(`Expected Loaded profile: Bambu-X1C-v3, got ${status}`)
 }
 
 await page.screenshot({
@@ -81,17 +81,25 @@ const stored = await page.evaluate(() =>
   localStorage.getItem('chromasheet.profile.v3'),
 )
 if (!stored) throw new Error('profile not in localStorage')
-const parsed = JSON.parse(stored) as { name: string; settings: { mixLayers: number } }
+const parsed = JSON.parse(stored) as {
+  name: string
+  settings: { mixLayers: number; blackBackingLayers?: number }
+}
 console.log('stored name:', parsed.name, 'mixLayers:', parsed.settings.mixLayers)
 if (parsed.name !== 'Bambu-X1C-v3') throw new Error('localStorage name wrong')
 if (parsed.settings.mixLayers !== 14) throw new Error('mixLayers not saved')
+if (parsed.settings.blackBackingLayers !== 2) {
+  throw new Error('blackBackingLayers not saved')
+}
 
 await page.reload({ waitUntil: 'networkidle' })
-await page.getByRole('button', { name: 'Profile' }).click()
 await page.waitForTimeout(400)
-const afterReload = await page.locator('#profile-name').inputValue()
-console.log('profile name after reload:', afterReload)
-if (afterReload !== 'Bambu-X1C-v3') {
+const afterReload = await page
+  .locator('text=Loaded profile:')
+  .first()
+  .textContent()
+console.log('profile status after reload:', afterReload)
+if (!afterReload?.includes('Bambu-X1C-v3')) {
   throw new Error(`After reload expected Bambu-X1C-v3, got ${afterReload}`)
 }
 await page.screenshot({

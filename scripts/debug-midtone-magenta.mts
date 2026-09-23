@@ -34,7 +34,7 @@ function hue(a: number, b: number) {
 function solve(rgb: Rgb, L: number) {
   return solveCell(rgb, {
     mixLayers: L,
-    whiteBackingLayers: 2,
+    blackBackingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
   })

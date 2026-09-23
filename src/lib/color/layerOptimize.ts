@@ -12,7 +12,7 @@ import type { CellSolveResult } from './stackSolver'
 export function optimizeLayerSwaps(
   cells: CellSolveResult[],
   _filaments: Record<FilamentId, FilamentProfile>,
-  _whiteBackingLayers: number,
+  _blackBackingLayers: number,
   _maxDeltaEIncrease = 1.8,
 ): CellSolveResult[] {
   if (cells.length === 0) return cells

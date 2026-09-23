@@ -47,7 +47,7 @@ function isMagentaPred(c: Rgb) {
 function solve(rgb: Rgb, L: number) {
   return solveCell(rgb, {
     mixLayers: L,
-    whiteBackingLayers: 2,
+    blackBackingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
   })
@@ -113,7 +113,7 @@ for (const rgb of midtones) {
   for (const L of [5, 12]) {
     const cells = solveGrid(face, {
       mixLayers: L,
-      whiteBackingLayers: 2,
+      blackBackingLayers: 2,
       firstLayer: DEFAULT_FIRST_LAYER,
       filaments: DEFAULT_FILAMENTS,
       width: 100,
@@ -151,7 +151,7 @@ for (const rgb of midtones) {
   for (const L of [5, 12]) {
     const cells = solveGrid(pixels, {
       mixLayers: L,
-      whiteBackingLayers: 2,
+      blackBackingLayers: 2,
       firstLayer: DEFAULT_FIRST_LAYER,
       filaments: DEFAULT_FILAMENTS,
       width: w,

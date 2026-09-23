@@ -9,7 +9,10 @@ import { deltaE, predictStackColor, rgbToLab } from './forwardModel'
 export interface SolveOptions {
   /** Number of CMYBW mix layers (any filament counts summing to this). */
   mixLayers: number
-  whiteBackingLayers: number
+  /** @deprecated Ignored for mix solving; kept for API compatibility. */
+  blackBackingLayers?: number
+  /** @deprecated Alias for blackBackingLayers. */
+  whiteBackingLayers?: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>
   /** Kept for API compatibility; unused by the palette solver. */

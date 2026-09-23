@@ -34,7 +34,7 @@ for (const layers of [5, 8, 10, 12]) {
   for (const s of skins) {
     const r = solveCell(s.rgb, {
       mixLayers: layers,
-      whiteBackingLayers: 2,
+      blackBackingLayers: 2,
       firstLayer: DEFAULT_FIRST_LAYER,
       filaments: DEFAULT_FILAMENTS,
     })
