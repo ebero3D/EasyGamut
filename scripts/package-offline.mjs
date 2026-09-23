@@ -86,8 +86,9 @@ if (!existsSync(path.join(root, 'dist', 'index.html'))) {
   throw new Error('Build failed: dist/index.html missing')
 }
 
-rmSync(releaseDir, { recursive: true, force: true })
 mkdirSync(releaseDir, { recursive: true })
+rmSync(staging, { recursive: true, force: true })
+mkdirSync(staging, { recursive: true })
 
 copyInto(path.join(staging, 'ChromaSheet'))
 copyInto(path.join(staging, 'ChromaSheet-Windows'))
