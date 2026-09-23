@@ -4,6 +4,7 @@ import type { FilamentId, FilamentProfile, Rgb } from '../lib/color/filaments'
 import type { FirstLayerSettings } from '../lib/color/firstLayer'
 import { consolidateCellStacks } from '../lib/geometry/consolidate'
 import { solveGrid, type CellSolveResult } from '../lib/color/stackSolver'
+import { capUniqueOutputColors } from '../lib/color/limitOutputColors'
 import { MIN_PRINTABLE_FEATURE_MM } from '../lib/image/loadImage'
 import { quantizePixels } from '../lib/image/quantize'
 
@@ -48,8 +49,8 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
     const maxColors = msg.maxColors ?? 0
     const pixels =
       maxColors > 0 ? quantizePixels(msg.pixels, maxColors) : msg.pixels
-    // Quantized images look cleaner without full error-diffusion blur.
-    const ditherStrength = maxColors > 0 ? 0.2 : undefined
+    // No dither when capping colors — dither invents extra output mixes.
+    const ditherStrength = maxColors > 0 ? 0 : undefined
 
     const cells = solveGrid(
       pixels,
@@ -83,7 +84,14 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       msg.minColorPieceMm ?? MIN_PRINTABLE_FEATURE_MM,
     )
 
-    const result: WorkerResult = { type: 'result', cells: consolidated }
+    // Enforce the user cap on unique Expected-output colors after consolidate
+    // (island cleanup can invent extra mix combinations).
+    const capped =
+      maxColors > 0
+        ? capUniqueOutputColors(consolidated, maxColors, msg.filaments)
+        : consolidated
+
+    const result: WorkerResult = { type: 'result', cells: capped }
     self.postMessage(result)
   } catch (err) {
     const error: WorkerError = {

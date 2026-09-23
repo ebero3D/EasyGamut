@@ -1535,7 +1535,7 @@ export default function App() {
                   </p>
                 </div>
                 <div>
-                  <Label htmlFor="maxColors">Max colors (0 = off)</Label>
+                  <Label htmlFor="maxColors">Max output colors (0 = off)</Label>
                   <DeferredNumberInput
                     id="maxColors"
                     min={MIN_MAX_COLORS}
@@ -1553,9 +1553,8 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Caps unique target colors before solving (reduces blurry
-                    dither when matching every shade). Try 32–128; 0 keeps all
-                    sampled colors.
+                    Caps unique colors in Expected output (and the print mix).
+                    Try 32–128 to reduce blurry dither; 0 keeps every shade.
                   </p>
                 </div>
                 <div>

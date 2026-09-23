@@ -53,7 +53,7 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 - Default **layer height** 0.12 mm (total thickness = layers × height)
 - One color cell per image pixel when the print can resolve it; physical pixel size = print size ÷ pixel count. Longest edge up to **400 mm**
 - **Smallest color piece** (default **0.3 mm**, adjustable 0.2–2 mm under Controls): floors how finely the photo is sampled and merges islands at or below that size into neighbors so the slicer is not flooded with single-cell dots
-- **Max colors** (default **0** = off): caps unique target colors before solving to reduce blurry dither when matching every shade; try 32–128 for flatter regions
+- **Max colors** (default **0** = off): caps unique colors in Expected output; try 32–128 for flatter regions with less blurry dither
 - Settings profiles download as `.chromasheet.json` cards. Uploading a profile sets its name from the **file name**. In the desktop/portable app, the last loaded profile is written into local app data and restored on the next launch (not browser storage alone).
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print

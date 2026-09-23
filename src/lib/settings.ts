@@ -75,8 +75,9 @@ export interface AppSettings {
    */
   minColorPieceMm: number
   /**
-   * Cap unique target colors before solving (median-cut). 0 = off (use every
-   * sampled color). Lower values reduce dither blur / speckled mixes.
+   * Cap unique Expected-output colors (0 = off). Quantizes the photo, turns
+   * off dither, and merges leftover stacks after consolidate so the badge
+   * never exceeds this count.
    */
   maxColors: number
 }
