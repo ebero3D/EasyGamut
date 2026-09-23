@@ -169,7 +169,7 @@ for (const L of [5, 12]) {
   for (const L of [5, 12]) {
     const cells = solveGrid(face, {
       mixLayers: L,
-      blackBackingLayers: 2,
+      backingLayers: 2,
       firstLayer: DEFAULT_FIRST_LAYER,
       filaments: DEFAULT_FILAMENTS,
       width: 100,

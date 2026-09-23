@@ -47,7 +47,9 @@ await page.getByRole('button', { name: 'Controls' }).click()
 await page.locator('text=Frame border mm').waitFor()
 await page.locator('text=Framed print').waitFor()
 await page.locator('text=Flip horizontal').waitFor()
-await page.locator('text=Black back panel layers').waitFor()
+await page.locator('text=Back panel color').waitFor()
+await page.locator('text=Back panel layers').waitFor()
+await page.locator('text=Max colors').waitFor()
 await page.locator('text=Smallest color piece mm').waitFor()
 await page.screenshot({
   path: join(out, 'controls-frame-settings.png'),

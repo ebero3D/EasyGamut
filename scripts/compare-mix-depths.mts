@@ -25,7 +25,7 @@ for (const mixLayers of [3, 5, 8, 10, 12, 15, 20, 25, 30]) {
   const t0 = performance.now()
   const cells = solveGrid(swatches, {
     mixLayers,
-    blackBackingLayers: 2,
+    backingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
   })

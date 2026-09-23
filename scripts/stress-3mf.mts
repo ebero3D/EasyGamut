@@ -28,7 +28,8 @@ console.log(`Solving ${W}x${H} = ${N} cells…`)
 const t0 = performance.now()
 const cells = solveGrid(pixels(N), {
   mixLayers: 10,
-  blackBackingLayers: 2,
+  backingLayers: 2,
+  backingColor: 'black',
   firstLayer: DEFAULT_FIRST_LAYER,
   filaments: DEFAULT_FILAMENTS,
 })
@@ -41,7 +42,8 @@ const meshes = buildSheetMeshes({
   cellMm: 80 / W,
   cells,
   mixLayers: 10,
-  blackBackingLayers: 2,
+  backingLayers: 2,
+  backingColor: 'black',
   totalThicknessMm: 1.44,
   borderWidthMm: 1.2,
   borderRadiusMm: 3,

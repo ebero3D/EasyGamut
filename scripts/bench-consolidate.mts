@@ -22,7 +22,8 @@ function countBoxes(
     cellMm,
     cells,
     mixLayers,
-    blackBackingLayers: 2,
+    backingLayers: 2,
+  backingColor: 'black',
     totalThicknessMm: (mixLayers + 2) * 0.12,
     borderWidthMm: 1.2,
     borderRadiusMm: 3,
@@ -65,7 +66,8 @@ console.log(
 
 const solved = solveGrid(pixels, {
   mixLayers,
-  blackBackingLayers: 2,
+  backingLayers: 2,
+  backingColor: 'black',
   firstLayer: { mode: 'auto' },
   filaments: DEFAULT_FILAMENTS,
   width,

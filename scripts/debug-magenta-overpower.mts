@@ -184,7 +184,7 @@ function runPipeline(
   const height = Math.round(pixels.length / width)
   const solved = solveGrid(pixels, {
     mixLayers,
-    blackBackingLayers: 2,
+    backingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
     width,
@@ -268,7 +268,7 @@ function runPipeline(
     const pixels = Array.from({ length: 32 }, () => ({ ...cheek }))
     const cells = solveGrid(pixels, {
       mixLayers: L,
-      blackBackingLayers: 2,
+      backingLayers: 2,
       firstLayer: DEFAULT_FIRST_LAYER,
       filaments: DEFAULT_FILAMENTS,
       width: 32,
@@ -292,7 +292,7 @@ function runPipeline(
   for (const L of [5, 12]) {
     const cells = solveGrid(Array.from({ length: 64 }, () => ({ ...white })), {
       mixLayers: L,
-      blackBackingLayers: 2,
+      backingLayers: 2,
       firstLayer: DEFAULT_FIRST_LAYER,
       filaments: DEFAULT_FILAMENTS,
       width: 8,

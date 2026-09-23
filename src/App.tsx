@@ -20,6 +20,7 @@ import {
   type PreviewMode,
 } from '@/components/viewer/SheetPreview2D'
 import {
+  type BackingColor,
   type FilamentId,
   type FilamentProfile,
   filamentDisplayColor,
@@ -57,9 +58,13 @@ import {
   DEFAULT_SETTINGS,
   loadSettings,
   loadStoredProfile,
+  MAX_BACKING_LAYERS,
   MAX_COLOR_PIECE_MM,
+  MAX_MAX_COLORS,
   MAX_MIX_LAYERS,
+  MIN_BACKING_LAYERS,
   MIN_COLOR_PIECE_MM,
+  MIN_MAX_COLORS,
   MIN_MIX_LAYERS,
   profileCardToJson,
   profileFileName,
@@ -99,10 +104,12 @@ export default function App() {
   const [widthMm, setWidthMm] = useState(80)
   const [layerHeightMm, setLayerHeightMm] = useState(boot.layerHeightMm)
   const [mixLayers, setMixLayers] = useState(boot.mixLayers)
-  const [blackBackingLayers, setBlackBackingLayers] = useState(
-    boot.blackBackingLayers,
+  const [backingColor, setBackingColor] = useState<BackingColor>(
+    boot.backingColor,
   )
+  const [backingLayers, setBackingLayers] = useState(boot.backingLayers)
   const [minColorPieceMm, setMinColorPieceMm] = useState(boot.minColorPieceMm)
+  const [maxColors, setMaxColors] = useState(boot.maxColors)
   const [borderWidthMm, setBorderWidthMm] = useState(boot.borderWidthMm)
   const [borderRadiusMm, setBorderRadiusMm] = useState(boot.borderRadiusMm)
   const [settingsNote, setSettingsNote] = useState<string | null>(() => {
@@ -133,9 +140,10 @@ export default function App() {
   const [calCells, setCalCells] = useState<CellSolveResult[] | null>(null)
   const [calMixLayers, setCalMixLayers] = useState(boot.mixLayers)
 
-  const totalLayers = mixLayers + blackBackingLayers
+  const totalLayers = mixLayers + backingLayers
   const totalThicknessMm = totalLayers * layerHeightMm
   const firstLayer = DEFAULT_FIRST_LAYER
+  const backLabel = backingColor === 'white' ? 'white' : 'black'
 
   const [fileName, setFileName] = useState<string | null>(null)
   const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null)
@@ -245,10 +253,12 @@ export default function App() {
     widthMm,
     layerHeightMm,
     mixLayers,
-    blackBackingLayers,
+    backingLayers,
+    backingColor,
     borderWidthMm,
     borderRadiusMm,
     minColorPieceMm,
+    maxColors,
     filaments,
   ])
 
@@ -321,8 +331,9 @@ export default function App() {
           width: nextGrid.width,
           cellMm: nextGrid.cellMm,
           mixLayers,
-          blackBackingLayers,
+          backingLayers,
           minColorPieceMm,
+          maxColors,
           firstLayer,
           filaments,
         }
@@ -334,8 +345,9 @@ export default function App() {
       widthMm,
       pixelSizeMm,
       mixLayers,
-      blackBackingLayers,
+      backingLayers,
       minColorPieceMm,
+      maxColors,
       firstLayer,
       filaments,
     ],
@@ -514,7 +526,8 @@ export default function App() {
         cellMm: grid.cellMm,
         cells,
         mixLayers,
-        blackBackingLayers,
+        backingLayers,
+        backingColor,
         totalThicknessMm,
         borderWidthMm,
         borderRadiusMm,
@@ -529,7 +542,8 @@ export default function App() {
     grid,
     cells,
     mixLayers,
-    blackBackingLayers,
+    backingLayers,
+    backingColor,
     totalThicknessMm,
     borderWidthMm,
     borderRadiusMm,
@@ -563,20 +577,24 @@ export default function App() {
       pixelSizeMm,
       layerHeightMm,
       mixLayers,
-      blackBackingLayers,
+      backingColor,
+      backingLayers,
       borderWidthMm,
       borderRadiusMm,
       minColorPieceMm,
+      maxColors,
     }),
     [
       filaments,
       pixelSizeMm,
       layerHeightMm,
       mixLayers,
-      blackBackingLayers,
+      backingColor,
+      backingLayers,
       borderWidthMm,
       borderRadiusMm,
       minColorPieceMm,
+      maxColors,
     ],
   )
 
@@ -585,10 +603,12 @@ export default function App() {
     setPixelSizeMm(s.pixelSizeMm)
     setLayerHeightMm(s.layerHeightMm)
     setMixLayers(s.mixLayers)
-    setBlackBackingLayers(s.blackBackingLayers)
+    setBackingColor(s.backingColor)
+    setBackingLayers(s.backingLayers)
     setBorderWidthMm(s.borderWidthMm)
     setBorderRadiusMm(s.borderRadiusMm)
     setMinColorPieceMm(s.minColorPieceMm)
+    setMaxColors(s.maxColors)
     setStale(true)
   }, [])
 
@@ -654,10 +674,12 @@ export default function App() {
       pixelSizeMm,
       layerHeightMm,
       mixLayers,
-      blackBackingLayers,
+      backingColor,
+      backingLayers,
       borderWidthMm,
       borderRadiusMm,
       minColorPieceMm,
+      maxColors,
     }
     applySettings(nextSettings)
     setFilaments(nextSettings.filaments)
@@ -871,11 +893,11 @@ export default function App() {
               </span>
             )}
             <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
-              {(calibrationMode ? calMixLayers : mixLayers) + blackBackingLayers}{' '}
+              {(calibrationMode ? calMixLayers : mixLayers) + backingLayers}{' '}
               layers · {layerHeightMm.toFixed(3)} mm each ·{' '}
               {(
                 ((calibrationMode ? calMixLayers : mixLayers) +
-                  blackBackingLayers) *
+                  backingLayers) *
                 layerHeightMm
               ).toFixed(2)}{' '}
               mm thick
@@ -1267,7 +1289,8 @@ export default function App() {
                 predicted={predicted}
                 filaments={activeFilaments}
                 mixLayers={activeMixLayers}
-                blackBackingLayers={blackBackingLayers}
+                backingLayers={backingLayers}
+                backingColor={backingColor}
                 borderWidthMm={borderWidthMm}
                 borderRadiusMm={borderRadiusMm}
                 mode={previewMode}
@@ -1458,28 +1481,81 @@ export default function App() {
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
                     Free CMYBW mix across {mixLayers} layers (any counts). Try
-                    5–20+ to find your best match; + {blackBackingLayers} black
+                    5–20+ to find your best match; + {backingLayers} {backLabel}{' '}
                     back = {totalLayers} total.
                   </p>
                 </div>
                 <div>
-                  <Label htmlFor="blackBack">Black back panel layers</Label>
+                  <Label>Back panel color</Label>
+                  <div className="mt-1 flex rounded-md border border-[var(--color-slate-line)] p-0.5">
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={backingColor === 'black' ? 'default' : 'secondary'}
+                      className="h-7 flex-1 text-xs"
+                      onClick={() => setBackingColor('black')}
+                    >
+                      Black
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant={backingColor === 'white' ? 'default' : 'secondary'}
+                      className="h-7 flex-1 text-xs"
+                      onClick={() => setBackingColor('white')}
+                    >
+                      White
+                    </Button>
+                  </div>
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Opaque back of the print (Layer slide / 3MF). Hidden in
+                    Expected output.
+                  </p>
+                </div>
+                <div>
+                  <Label htmlFor="backLayers">Back panel layers</Label>
                   <DeferredNumberInput
-                    id="blackBack"
-                    min={1}
-                    max={6}
+                    id="backLayers"
+                    min={MIN_BACKING_LAYERS}
+                    max={MAX_BACKING_LAYERS}
                     step={1}
                     decimals={0}
-                    value={blackBackingLayers}
+                    value={backingLayers}
                     onCommit={(v) =>
-                      setBlackBackingLayers(
-                        Math.min(6, Math.max(1, Math.round(v))),
+                      setBackingLayers(
+                        Math.min(
+                          MAX_BACKING_LAYERS,
+                          Math.max(MIN_BACKING_LAYERS, Math.round(v)),
+                        ),
                       )
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Dark back panel on top of the color mix (not in Expected
-                    preview). Default 1 ≈ opacity of 4 stock white layers.
+                    Exact number of {backLabel} layers on top of the color mix.
+                  </p>
+                </div>
+                <div>
+                  <Label htmlFor="maxColors">Max colors (0 = off)</Label>
+                  <DeferredNumberInput
+                    id="maxColors"
+                    min={MIN_MAX_COLORS}
+                    max={MAX_MAX_COLORS}
+                    step={1}
+                    decimals={0}
+                    value={maxColors}
+                    onCommit={(v) =>
+                      setMaxColors(
+                        Math.min(
+                          MAX_MAX_COLORS,
+                          Math.max(MIN_MAX_COLORS, Math.round(v)),
+                        ),
+                      )
+                    }
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Caps unique target colors before solving (reduces blurry
+                    dither when matching every shade). Try 32–128; 0 keeps all
+                    sampled colors.
                   </p>
                 </div>
                 <div>

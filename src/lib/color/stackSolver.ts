@@ -10,8 +10,10 @@ export interface SolveOptions {
   /** Number of CMYBW mix layers (any filament counts summing to this). */
   mixLayers: number
   /** @deprecated Ignored for mix solving; kept for API compatibility. */
+  backingLayers?: number
+  /** @deprecated Alias for backingLayers. */
   blackBackingLayers?: number
-  /** @deprecated Alias for blackBackingLayers. */
+  /** @deprecated Alias for backingLayers. */
   whiteBackingLayers?: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>

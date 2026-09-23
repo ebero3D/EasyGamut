@@ -25,7 +25,7 @@ function run(label: string, n: number, mixLayers: number) {
   const pixels = makePixels(n)
   const opts = {
     mixLayers,
-    blackBackingLayers: 2,
+    backingLayers: 2,
     firstLayer: DEFAULT_FIRST_LAYER,
     filaments: DEFAULT_FILAMENTS,
   }

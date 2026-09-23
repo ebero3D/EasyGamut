@@ -1,9 +1,12 @@
 import {
-  DEFAULT_BLACK_BACKING_LAYERS,
+  DEFAULT_BACKING_COLOR,
+  DEFAULT_BACKING_LAYERS,
   DEFAULT_FILAMENTS,
-  equivalentBlackBackingLayers,
   FILAMENT_IDS,
+  MAX_BACKING_LAYERS,
+  MIN_BACKING_LAYERS,
   MIX_FILAMENT_IDS,
+  type BackingColor,
   type FilamentId,
   type FilamentProfile,
 } from './color/filaments'
@@ -12,6 +15,11 @@ import {
   type FirstLayerSettings,
 } from './color/firstLayer'
 import { MIN_PRINTABLE_FEATURE_MM } from './image/loadImage'
+import {
+  DEFAULT_MAX_COLORS,
+  MAX_MAX_COLORS,
+  MIN_MAX_COLORS,
+} from './image/quantize'
 
 /** @deprecated Old repeat-based UI; kept for reading legacy profile cards. */
 export const LAYERS_PER_PATTERN = 5
@@ -30,6 +38,17 @@ export const MIN_COLOR_PIECE_MM = 0.2
 export const MAX_COLOR_PIECE_MM = 2
 export const DEFAULT_COLOR_PIECE_MM = MIN_PRINTABLE_FEATURE_MM
 
+export {
+  MIN_BACKING_LAYERS,
+  MAX_BACKING_LAYERS,
+  DEFAULT_BACKING_LAYERS,
+  DEFAULT_BACKING_COLOR,
+  MIN_MAX_COLORS,
+  MAX_MAX_COLORS,
+  DEFAULT_MAX_COLORS,
+}
+export type { BackingColor }
+
 export interface AppSettings {
   filaments: Record<FilamentId, FilamentProfile>
   firstLayer: FirstLayerSettings
@@ -39,11 +58,13 @@ export interface AppSettings {
   layerHeightMm: number
   /** Number of CMYBW mix layers (free mix; any counts summing to this). */
   mixLayers: number
+  /** Filament used for the opaque back-panel layers on top of the color mix. */
+  backingColor: BackingColor
   /**
-   * Opaque black back-panel layers on top of the color mix.
-   * Default matches the opacity of four stock white layers.
+   * Exact number of back-panel layers on top of the color mix.
+   * Typed value is used as-is (no opacity conversion).
    */
-  blackBackingLayers: number
+  backingLayers: number
   /** Outward frame thickness beyond the photo edges. */
   borderWidthMm: number
   /** Outer corner radius cut into the frame silhouette. */
@@ -53,6 +74,11 @@ export interface AppSettings {
    * are merged into neighbors; also floors printable sampling density.
    */
   minColorPieceMm: number
+  /**
+   * Cap unique target colors before solving (median-cut). 0 = off (use every
+   * sampled color). Lower values reduce dither blur / speckled mixes.
+   */
+  maxColors: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -61,11 +87,14 @@ export const DEFAULT_SETTINGS: AppSettings = {
   pixelSizeMm: 1,
   layerHeightMm: 0.12,
   mixLayers: DEFAULT_MIX_LAYERS,
-  blackBackingLayers: DEFAULT_BLACK_BACKING_LAYERS,
+  backingColor: DEFAULT_BACKING_COLOR,
+  backingLayers: DEFAULT_BACKING_LAYERS,
   borderWidthMm: 3,
   borderRadiusMm: 2,
   minColorPieceMm: DEFAULT_COLOR_PIECE_MM,
+  maxColors: DEFAULT_MAX_COLORS,
 }
+
 
 const STORAGE_KEY = 'chromasheet.settings.v3'
 /** Last uploaded/applied profile card (settings + name). */
@@ -210,7 +239,7 @@ export interface SettingsProfileCard {
 
 /** Human-readable list of what a profile card stores. */
 export const PROFILE_CONTENTS_HINT =
-  'Filament colors & transmission, layer height, mix layers, black back panel, frame, min color piece, and related print settings.'
+  'Filament colors & transmission, layer height, mix layers, back panel color/layers, frame, min color piece, max colors, and related print settings.'
 
 function resolveMixLayers(parsed: Record<string, unknown>): number {
   if (parsed.mixLayers != null && Number.isFinite(Number(parsed.mixLayers))) {
@@ -257,25 +286,52 @@ export function parseAppSettings(raw: unknown): AppSettings {
       0.4,
     ),
     mixLayers: resolveMixLayers(parsed),
-    blackBackingLayers: (() => {
+    backingColor: (() => {
+      const rawColor = parsed.backingColor
+      if (rawColor === 'white' || rawColor === 'black') return rawColor
+      // Legacy: only whiteBackingLayers present → white back.
+      if (
+        parsed.blackBackingLayers == null &&
+        parsed.whiteBackingLayers != null &&
+        Number.isFinite(Number(parsed.whiteBackingLayers))
+      ) {
+        return 'white'
+      }
+      return DEFAULT_BACKING_COLOR
+    })(),
+    backingLayers: (() => {
+      if (
+        parsed.backingLayers != null &&
+        Number.isFinite(Number(parsed.backingLayers))
+      ) {
+        return clamp(
+          Math.round(Number(parsed.backingLayers)),
+          MIN_BACKING_LAYERS,
+          MAX_BACKING_LAYERS,
+        )
+      }
+      // Legacy exact counts — use the number as typed (no opacity conversion).
       if (
         parsed.blackBackingLayers != null &&
         Number.isFinite(Number(parsed.blackBackingLayers))
       ) {
-        return clamp(Math.round(Number(parsed.blackBackingLayers)), 1, 6)
+        return clamp(
+          Math.round(Number(parsed.blackBackingLayers)),
+          MIN_BACKING_LAYERS,
+          MAX_BACKING_LAYERS,
+        )
       }
-      // Legacy white back panel → opacity-matched black count.
       if (
         parsed.whiteBackingLayers != null &&
         Number.isFinite(Number(parsed.whiteBackingLayers))
       ) {
         return clamp(
-          equivalentBlackBackingLayers(Number(parsed.whiteBackingLayers)),
-          1,
-          6,
+          Math.round(Number(parsed.whiteBackingLayers)),
+          MIN_BACKING_LAYERS,
+          MAX_BACKING_LAYERS,
         )
       }
-      return DEFAULT_BLACK_BACKING_LAYERS
+      return DEFAULT_BACKING_LAYERS
     })(),
     borderWidthMm: clamp(Number(parsed.borderWidthMm ?? 3), 0, 12),
     borderRadiusMm: clamp(Number(parsed.borderRadiusMm ?? 2), 0, 40),
@@ -283,6 +339,11 @@ export function parseAppSettings(raw: unknown): AppSettings {
       Number(parsed.minColorPieceMm ?? DEFAULT_COLOR_PIECE_MM),
       MIN_COLOR_PIECE_MM,
       MAX_COLOR_PIECE_MM,
+    ),
+    maxColors: clamp(
+      Math.round(Number(parsed.maxColors ?? DEFAULT_MAX_COLORS)),
+      MIN_MAX_COLORS,
+      MAX_MAX_COLORS,
     ),
   }
 }

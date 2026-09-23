@@ -28,7 +28,7 @@ export const FILAMENT_IDS: FilamentId[] = [
   'white',
 ]
 
-/** Filaments allowed in color-mix layers (all CMYBW). Black backing is separate. */
+/** Filaments allowed in color-mix layers (all CMYBW). Backing is separate. */
 export const MIX_FILAMENT_IDS: FilamentId[] = [
   'cyan',
   'magenta',
@@ -36,6 +36,8 @@ export const MIX_FILAMENT_IDS: FilamentId[] = [
   'black',
   'white',
 ]
+
+export type BackingColor = 'black' | 'white'
 
 export const DEFAULT_FILAMENTS: Record<FilamentId, FilamentProfile> = {
   cyan: {
@@ -75,26 +77,14 @@ export const DEFAULT_FILAMENTS: Record<FilamentId, FilamentProfile> = {
   },
 }
 
-/**
- * How many black backing layers match the opacity of `whiteLayers` of white.
- * Uses 1 − T^n so light blocked by stacked translucent sheets is comparable.
- * With stock transmissions, 4× white ≈ 1× black.
- */
-export function equivalentBlackBackingLayers(
-  whiteLayers: number,
-  whiteTransmission: number = DEFAULT_FILAMENTS.white.transmission,
-  blackTransmission: number = DEFAULT_FILAMENTS.black.transmission,
-): number {
-  const n = Math.max(0, whiteLayers)
-  if (n === 0) return 0
-  const tw = Math.min(0.99, Math.max(0.01, whiteTransmission))
-  const tb = Math.min(0.99, Math.max(0.01, blackTransmission))
-  const k = (n * Math.log(tw)) / Math.log(tb)
-  return Math.max(1, Math.round(k))
-}
+/** Default back-panel layer count (exact; no opacity conversion). */
+export const DEFAULT_BACKING_LAYERS = 1
+export const MIN_BACKING_LAYERS = 1
+export const MAX_BACKING_LAYERS = 12
+export const DEFAULT_BACKING_COLOR: BackingColor = 'black'
 
-/** Default back panel: opacity-matched to 4 layers of stock white. */
-export const DEFAULT_BLACK_BACKING_LAYERS = equivalentBlackBackingLayers(4)
+/** @deprecated Prefer DEFAULT_BACKING_LAYERS. */
+export const DEFAULT_BLACK_BACKING_LAYERS = DEFAULT_BACKING_LAYERS
 
 export function filamentDisplayColor(f: FilamentProfile): string {
   return `rgb(${f.rgb.r}, ${f.rgb.g}, ${f.rgb.b})`

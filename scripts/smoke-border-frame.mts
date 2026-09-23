@@ -62,9 +62,10 @@ const meshes = buildSheetMeshes({
   cellMm,
   cells,
   mixLayers: DEFAULT_SETTINGS.mixLayers,
-  blackBackingLayers: DEFAULT_SETTINGS.blackBackingLayers,
+  backingLayers: DEFAULT_SETTINGS.backingLayers,
+  backingColor: 'black',
   totalThicknessMm:
-    (DEFAULT_SETTINGS.mixLayers + DEFAULT_SETTINGS.blackBackingLayers) *
+    (DEFAULT_SETTINGS.mixLayers + DEFAULT_SETTINGS.backingLayers) *
     DEFAULT_SETTINGS.layerHeightMm,
   borderWidthMm,
   borderRadiusMm,

@@ -45,10 +45,12 @@ const profile = {
     pixelSizeMm: 1,
     layerHeightMm: 0.12,
     mixLayers: 14,
-    blackBackingLayers: 2,
+    backingColor: 'black',
+    backingLayers: 2,
     borderWidthMm: 1.2,
     borderRadiusMm: 3,
     minColorPieceMm: 0.3,
+    maxColors: 64,
   },
 }
 
@@ -83,13 +85,24 @@ const stored = await page.evaluate(() =>
 if (!stored) throw new Error('profile not in localStorage')
 const parsed = JSON.parse(stored) as {
   name: string
-  settings: { mixLayers: number; blackBackingLayers?: number }
+  settings: {
+    mixLayers: number
+    backingLayers?: number
+    backingColor?: string
+    maxColors?: number
+  }
 }
 console.log('stored name:', parsed.name, 'mixLayers:', parsed.settings.mixLayers)
 if (parsed.name !== 'Bambu-X1C-v3') throw new Error('localStorage name wrong')
 if (parsed.settings.mixLayers !== 14) throw new Error('mixLayers not saved')
-if (parsed.settings.blackBackingLayers !== 2) {
-  throw new Error('blackBackingLayers not saved')
+if (parsed.settings.backingLayers !== 2) {
+  throw new Error('backingLayers not saved')
+}
+if (parsed.settings.backingColor !== 'black') {
+  throw new Error('backingColor not saved')
+}
+if (parsed.settings.maxColors !== 64) {
+  throw new Error('maxColors not saved')
 }
 
 await page.reload({ waitUntil: 'networkidle' })

@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useRef } from 'react'
-import type { FilamentId, FilamentProfile, Rgb } from '@/lib/color/filaments'
+import type {
+  BackingColor,
+  FilamentId,
+  FilamentProfile,
+  Rgb,
+} from '@/lib/color/filaments'
 import { filamentDisplayColor } from '@/lib/color/filaments'
 import type { CellSolveResult } from '@/lib/color/stackSolver'
 import { buildSheetFrameLayout } from '@/lib/geometry/sheet'
@@ -17,7 +22,8 @@ interface SheetPreview2DProps {
   predicted: Rgb[] | null
   filaments: Record<FilamentId, FilamentProfile>
   mixLayers: number
-  blackBackingLayers: number
+  backingLayers: number
+  backingColor: BackingColor
   borderWidthMm: number
   borderRadiusMm: number
   mode: PreviewMode
@@ -34,10 +40,11 @@ function filamentAtLayer(
   z: number,
   mixLayers: number,
   role: 'empty' | 'border' | 'content',
+  backingColor: BackingColor,
 ): FilamentId | null {
   if (role === 'empty') return null
   if (role === 'border') return 'black'
-  if (z >= mixLayers) return 'black'
+  if (z >= mixLayers) return backingColor
   const id = cell?.stack[z]
   if (
     id === 'cyan' ||
@@ -57,7 +64,8 @@ export function SheetPreview2D({
   predicted,
   filaments,
   mixLayers,
-  blackBackingLayers,
+  backingLayers,
+  backingColor,
   borderWidthMm,
   borderRadiusMm,
   mode,
@@ -68,7 +76,8 @@ export function SheetPreview2D({
   className,
 }: SheetPreview2DProps) {
   const canvasRef = useRef<HTMLCanvasElement>(null)
-  const totalLayers = mixLayers + blackBackingLayers
+  const totalLayers = mixLayers + backingLayers
+  const backLabel = backingColor === 'white' ? 'White' : 'Black'
 
   const frame = useMemo(() => {
     if (!grid) return null
@@ -92,14 +101,14 @@ export function SheetPreview2D({
             : `Color mix (${mixLayers} total)`,
       })
     }
-    for (let w = 0; w < blackBackingLayers; w++) {
+    for (let w = 0; w < backingLayers; w++) {
       labels.push({
-        title: `Black back panel ${w + 1}`,
+        title: `${backLabel} back panel ${w + 1}`,
         subtitle: 'Top backing',
       })
     }
     return labels
-  }, [mixLayers, blackBackingLayers])
+  }, [mixLayers, backingLayers, backLabel])
 
   useEffect(() => {
     const canvas = canvasRef.current
@@ -152,6 +161,7 @@ export function SheetPreview2D({
               z,
               mixLayers,
               role,
+              backingColor,
             )
             rgb = id ? filaments[id].rgb : { r: 40, g: 40, b: 48 }
           }
@@ -172,6 +182,7 @@ export function SheetPreview2D({
     mode,
     layerIndex,
     mixLayers,
+    backingColor,
     totalLayers,
   ])
 
@@ -192,7 +203,7 @@ export function SheetPreview2D({
         const cy = oy - frame.pad
         cell = cells[cy * grid.width + cx]
       }
-      const id = filamentAtLayer(cell, z, mixLayers, role)
+      const id = filamentAtLayer(cell, z, mixLayers, role, backingColor)
       if (!id) continue
       solid++
       counts.set(id, (counts.get(id) ?? 0) + 1)
@@ -205,7 +216,7 @@ export function SheetPreview2D({
         n,
         pct: Math.round((n / solid) * 100),
       }))
-  }, [mode, cells, frame, grid, layerIndex, totalLayers, mixLayers])
+  }, [mode, cells, frame, grid, layerIndex, totalLayers, mixLayers, backingColor])
 
   const aspectW = frame?.outerWidth ?? grid?.width ?? 1
   const aspectH = frame?.outerHeight ?? grid?.height ?? 1
@@ -237,7 +248,7 @@ export function SheetPreview2D({
           <p className="ml-auto text-xs text-[var(--color-fog)]">
             {calibrationHint
               ? 'Calibration preview — stacks fixed, corrected colors live'
-              : 'CMYBW mix + outward frame — black back panel not shown'}
+              : 'CMYBW mix + outward frame — back panel not shown'}
           </p>
         )}
       </div>

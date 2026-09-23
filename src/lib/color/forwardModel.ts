@@ -94,9 +94,9 @@ const REF_STACK = 5
 export function predictStackColor(
   stack: FilamentId[],
   filaments: Record<FilamentId, FilamentProfile>,
-  whiteBackingLayersOrOpts: number | PredictOptions = {},
+  backingLayersOrOpts: number | PredictOptions = {},
 ): Rgb {
-  void whiteBackingLayersOrOpts
+  void backingLayersOrOpts
 
   const n = Math.max(1, stack.length)
   let cCount = 0

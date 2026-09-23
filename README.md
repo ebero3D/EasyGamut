@@ -12,13 +12,13 @@ Images are processed **on your computer** — they are not uploaded to a server.
 
 Download the build for your computer and double-click it. ChromaSheet opens in its **own app window** (no browser tabs or address bar).
 
-Current release: **v0.1.4** — Windows, Mac, and Linux desktop builds share this same version number.
+Current release: **v0.1.5** — Windows, Mac, and Linux desktop builds share this same version number.
 
 | System | File |
 |--------|------|
-| Windows | `ChromaSheet-0.1.4-windows-portable.exe` |
-| Mac | `ChromaSheet-0.1.4-mac.zip` → open `ChromaSheet.app` |
-| Linux | `ChromaSheet-0.1.4-linux.AppImage` |
+| Windows | `ChromaSheet-0.1.5-windows-portable.exe` |
+| Mac | `ChromaSheet-0.1.5-mac.zip` → open `ChromaSheet.app` |
+| Linux | `ChromaSheet-0.1.5-linux.AppImage` |
 
 1. Upload a photo (or use the calibration wheel).
 2. Adjust size / settings, press **Calculate**, then **Download 3MF**.
@@ -48,11 +48,12 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 
 - Thin sheet matching your photo’s aspect ratio
 - Color mix layers (default **10**; choose 1–40). The solver picks any CMYBW counts that best match each pixel. White **can mix** in those layers.
-- **1 black back panel layer on top** (opacity-matched to ~4 stock white layers via transmittance) — still in Layer slide / 3MF; **ignored in Expected output**. Adjustable under Controls (1–6 layers).
+- **Back panel** on top of the mix: choose **black or white**, and set an **exact layer count** (default **1**). Still in Layer slide / 3MF; **ignored in Expected output**
 - Thin **black frame** that extrudes outward from the photo (default **3 mm**), with a soft **outer corner radius** (default **2 mm**) cut into the frame silhouette
 - Default **layer height** 0.12 mm (total thickness = layers × height)
 - One color cell per image pixel when the print can resolve it; physical pixel size = print size ÷ pixel count. Longest edge up to **400 mm**
 - **Smallest color piece** (default **0.3 mm**, adjustable 0.2–2 mm under Controls): floors how finely the photo is sampled and merges islands at or below that size into neighbors so the slicer is not flooded with single-cell dots
+- **Max colors** (default **0** = off): caps unique target colors before solving to reduce blurry dither when matching every shade; try 32–128 for flatter regions
 - Settings profiles download as `.chromasheet.json` cards. Uploading a profile sets its name from the **file name**. In the desktop/portable app, the last loaded profile is written into local app data and restored on the next launch (not browser storage alone).
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print

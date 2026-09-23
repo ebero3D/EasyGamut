@@ -1,4 +1,4 @@
-import { FILAMENT_IDS, type FilamentId } from '../color/filaments'
+import { FILAMENT_IDS, type BackingColor, type FilamentId } from '../color/filaments'
 import type { CellSolveResult } from '../color/stackSolver'
 
 export interface Vec3 {
@@ -22,7 +22,8 @@ export interface SheetBuildInput {
   cellMm: number
   cells: CellSolveResult[]
   mixLayers: number
-  blackBackingLayers: number
+  backingLayers: number
+  backingColor: BackingColor
   totalThicknessMm: number
   borderWidthMm: number
   borderRadiusMm: number
@@ -206,13 +207,14 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     cellMm,
     cells,
     mixLayers,
-    blackBackingLayers,
+    backingLayers,
+    backingColor,
     totalThicknessMm,
     borderWidthMm,
     borderRadiusMm,
   } = input
 
-  const totalLayers = mixLayers + blackBackingLayers
+  const totalLayers = mixLayers + backingLayers
   const layerH = totalThicknessMm / totalLayers
   const frame = buildSheetFrameLayout(
     width,
@@ -253,7 +255,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
       for (let z = 0; z < totalLayers; z++) {
         let fil: FilamentId
         if (role === 'border') fil = 'black'
-        else if (z >= mixLayers) fil = 'black'
+        else if (z >= mixLayers) fil = backingColor
         else {
           const fromStack = stack?.[z]
           fil = isFilamentId(fromStack) ? fromStack : 'white'
