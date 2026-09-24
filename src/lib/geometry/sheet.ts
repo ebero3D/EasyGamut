@@ -1,6 +1,5 @@
 import { FILAMENT_IDS, type BackingColor, type FilamentId } from '../color/filaments'
 import type { CellSolveResult } from '../color/stackSolver'
-import { buildMask, extractContours, extrudeContours } from './contours'
 
 export interface Vec3 {
   x: number
@@ -49,6 +48,43 @@ export interface SheetFrameLayout {
   roles: CellRole[]
   outerWidthMm: number
   outerHeightMm: number
+}
+
+function appendBox(
+  positions: number[],
+  indices: number[],
+  x0: number,
+  y0: number,
+  z0: number,
+  x1: number,
+  y1: number,
+  z1: number,
+) {
+  const base = positions.length / 3
+  const corners: [number, number, number][] = [
+    [x0, y0, z0],
+    [x1, y0, z0],
+    [x1, y1, z0],
+    [x0, y1, z0],
+    [x0, y0, z1],
+    [x1, y0, z1],
+    [x1, y1, z1],
+    [x0, y1, z1],
+  ]
+  for (const c of corners) {
+    positions.push(c[0], c[1], c[2])
+  }
+  const faces = [
+    [0, 1, 2, 0, 2, 3], // bottom
+    [4, 6, 5, 4, 7, 6], // top
+    [0, 4, 5, 0, 5, 1], // y0
+    [2, 6, 7, 2, 7, 3], // y1
+    [0, 3, 7, 0, 7, 4], // x0
+    [1, 5, 6, 1, 6, 2], // x1
+  ]
+  for (const f of faces) {
+    for (const i of f) indices.push(base + i)
+  }
 }
 
 /** Point-in-rounded-rect test for a filled rounded rectangle [0,w]×[0,h]. */
@@ -158,9 +194,10 @@ const INDEX_FIL: FilamentId[] = ['cyan', 'magenta', 'yellow', 'black', 'white']
 const EMPTY = 255
 
 /**
- * Mesh the sheet from solid color regions.
- * When vectorizeEdges is true (default), each filament island is outlined and
- * extruded as a polygon prism — smoother edges than one box per pixel.
+ * Greedy-mesh the sheet: merge runs in X, then Y, then Z so large flat
+ * regions become a handful of boxes instead of one box per cell.
+ * That keeps 3MF XML under JavaScript string / memory limits.
+ *
  * Frame: border extrudes outward from the photo; outer corners are rounded.
  */
 export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
@@ -228,28 +265,72 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     }
   }
 
-  // Contour-extrude each filament layer so region edges are solid outlines
-  // instead of a stair-step of per-cell boxes (the main blur source).
-  const layerSize = outerWidth * outerHeight
+  const visited = new Uint8Array(volume.length)
+
+  const at = (x: number, y: number, z: number) =>
+    volume[(z * outerHeight + y) * outerWidth + x]
+  const seen = (x: number, y: number, z: number) =>
+    visited[(z * outerHeight + y) * outerWidth + x] !== 0
+  const mark = (x: number, y: number, z: number) => {
+    visited[(z * outerHeight + y) * outerWidth + x] = 1
+  }
+
   for (let z = 0; z < totalLayers; z++) {
-    const z0 = z * layerH
-    const z1 = (z + 1) * layerH
-    for (let fi = 0; fi < INDEX_FIL.length; fi++) {
-      const fil = INDEX_FIL[fi]
-      const bucket = buckets[fil]
-      const mask = buildMask(layerSize, (i) => {
-        return volume[z * layerSize + i] === fi
-      })
-      let any = false
-      for (let i = 0; i < mask.length; i++) {
-        if (mask[i]) {
-          any = true
-          break
+    for (let y = 0; y < outerHeight; y++) {
+      for (let x = 0; x < outerWidth; x++) {
+        if (seen(x, y, z)) continue
+        const filIdx = at(x, y, z)
+        if (filIdx === EMPTY) continue
+        const fil = INDEX_FIL[filIdx]
+        const bucket = buckets[fil]
+        if (!bucket) continue
+
+        let zEnd = z + 1
+        while (
+          zEnd < totalLayers &&
+          at(x, y, zEnd) === filIdx &&
+          !seen(x, y, zEnd)
+        ) {
+          zEnd++
         }
+
+        let xEnd = x + 1
+        growX: while (xEnd < outerWidth) {
+          for (let zz = z; zz < zEnd; zz++) {
+            if (at(xEnd, y, zz) !== filIdx || seen(xEnd, y, zz)) break growX
+          }
+          xEnd++
+        }
+
+        let yEnd = y + 1
+        growY: while (yEnd < outerHeight) {
+          for (let xx = x; xx < xEnd; xx++) {
+            for (let zz = z; zz < zEnd; zz++) {
+              if (at(xx, yEnd, zz) !== filIdx || seen(xx, yEnd, zz)) break growY
+            }
+          }
+          yEnd++
+        }
+
+        for (let zz = z; zz < zEnd; zz++) {
+          for (let yy = y; yy < yEnd; yy++) {
+            for (let xx = x; xx < xEnd; xx++) {
+              mark(xx, yy, zz)
+            }
+          }
+        }
+
+        appendBox(
+          bucket.positions,
+          bucket.indices,
+          x * cellMm,
+          y * cellMm,
+          z * layerH,
+          xEnd * cellMm,
+          yEnd * cellMm,
+          zEnd * layerH,
+        )
       }
-      if (!any) continue
-      const loops = extractContours(mask, outerWidth, outerHeight, cellMm)
-      extrudeContours(loops, z0, z1, bucket.positions, bucket.indices)
     }
   }
 

@@ -1572,10 +1572,11 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Posterizes into solid shapes with smoothed outlines. Cap is{' '}
-                    {maxColorsCap.toLocaleString()} with {mixLayers} mix layers
-                    (physical max {mixPaletteSize(mixLayers).toLocaleString()}{' '}
-                    mixes). 0 = full pixel/dither mode.
+                    Posterizes into solid color regions (no dither speckles).
+                    Cap is {maxColorsCap.toLocaleString()} with {mixLayers} mix
+                    layers (physical max{' '}
+                    {mixPaletteSize(mixLayers).toLocaleString()} mixes). 0 =
+                    full pixel/dither mode.
                   </p>
                 </div>
                 <div>
