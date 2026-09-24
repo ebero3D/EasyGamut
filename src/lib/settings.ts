@@ -75,9 +75,8 @@ export interface AppSettings {
    */
   minColorPieceMm: number
   /**
-   * Cap unique Expected-output colors (0 = off). Quantizes the photo, turns
-   * off dither, and merges leftover stacks after consolidate so the badge
-   * never exceeds this count.
+   * Cap unique colors and enable vector-region mode (0 = pixel/dither mode).
+   * Posterizes, merges solid shapes, and outline-meshes for sharper edges.
    */
   maxColors: number
 }

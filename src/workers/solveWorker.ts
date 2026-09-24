@@ -7,6 +7,7 @@ import { solveGrid, type CellSolveResult } from '../lib/color/stackSolver'
 import { capUniqueOutputColors } from '../lib/color/limitOutputColors'
 import { MIN_PRINTABLE_FEATURE_MM } from '../lib/image/loadImage'
 import { quantizePixels } from '../lib/image/quantize'
+import { regionizeQuantizedImage } from '../lib/image/regions'
 
 export interface WorkerRequest {
   type: 'solve'
@@ -19,7 +20,7 @@ export interface WorkerRequest {
   backingLayers: number
   /** Smallest color island kept after solve (mm). */
   minColorPieceMm?: number
-  /** Cap unique colors before solve; 0 = off. */
+  /** Cap unique colors / enable vector region mode; 0 = pixel mode. */
   maxColors?: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>
@@ -47,9 +48,31 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
     if (msg.type !== 'solve') return
 
     const maxColors = msg.maxColors ?? 0
-    const pixels =
-      maxColors > 0 ? quantizePixels(msg.pixels, maxColors) : msg.pixels
-    // No dither when capping colors — dither invents extra output mixes.
+    const height = Math.max(1, Math.round(msg.pixels.length / msg.width))
+    let pixels = msg.pixels
+
+    if (maxColors > 0) {
+      pixels = quantizePixels(pixels, maxColors)
+      const minCells = Math.max(
+        1,
+        Math.round(
+          Math.PI *
+            ((msg.minColorPieceMm ?? MIN_PRINTABLE_FEATURE_MM) /
+              (2 * Math.max(msg.cellMm, 1e-6))) **
+              2,
+        ),
+      )
+      const regionized = regionizeQuantizedImage(
+        pixels,
+        msg.width,
+        height,
+        minCells,
+        2,
+      )
+      pixels = regionized.pixels
+    }
+
+    // Region / capped mode: no dither — keeps solid shapes.
     const ditherStrength = maxColors > 0 ? 0 : undefined
 
     const cells = solveGrid(
@@ -74,18 +97,20 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
       msg.backingLayers,
     )
 
-    const height = Math.max(1, Math.round(msg.pixels.length / msg.width))
-    const consolidated = consolidateCellStacks(
-      optimized,
-      msg.width,
-      height,
-      msg.cellMm,
-      msg.filaments,
-      msg.minColorPieceMm ?? MIN_PRINTABLE_FEATURE_MM,
-    )
+    // In region mode, skip speck-consolidate (regions are already cleaned);
+    // still run a light pass when pixel mode.
+    const consolidated =
+      maxColors > 0
+        ? optimized
+        : consolidateCellStacks(
+            optimized,
+            msg.width,
+            height,
+            msg.cellMm,
+            msg.filaments,
+            msg.minColorPieceMm ?? MIN_PRINTABLE_FEATURE_MM,
+          )
 
-    // Enforce the user cap on unique Expected-output colors after consolidate
-    // (island cleanup can invent extra mix combinations).
     const capped =
       maxColors > 0
         ? capUniqueOutputColors(consolidated, maxColors, msg.filaments)

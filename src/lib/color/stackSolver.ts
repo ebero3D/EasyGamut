@@ -185,14 +185,8 @@ function findBestTwo(
   let sSecond = Infinity
   let dBest = Infinity
   let dSecond = Infinity
-  let labBest: PaletteEntry = palette[0]
-  let labBestD = Infinity
   for (const entry of palette) {
     const { d, score } = scoreEntry(targetLab, entry, layers)
-    if (d < labBestD) {
-      labBestD = d
-      labBest = entry
-    }
     if (score < sBest) {
       sSecond = sBest
       dSecond = dBest
@@ -206,37 +200,6 @@ function findBestTwo(
       second = entry
     }
   }
-  // #region agent log
-  if (
-    layers >= 10 &&
-    labBest !== best &&
-    labBest.counts.cyan > best.counts.cyan &&
-    Math.random() < 0.002
-  ) {
-    fetch('http://127.0.0.1:7387/ingest/a0139c57-d0b5-4e7b-bcfc-ddce40a08a3b', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'X-Debug-Session-Id': 'acb2c3',
-      },
-      body: JSON.stringify({
-        sessionId: 'acb2c3',
-        runId: 'post-fix',
-        hypothesisId: 'H3',
-        location: 'stackSolver.ts:findBestTwo',
-        message: 'warm scorer rejected higher-cyan Lab best',
-        data: {
-          layers,
-          labBest: labBest.counts,
-          scoredBest: best.counts,
-          labBestD,
-          scoredD: dBest,
-        },
-        timestamp: Date.now(),
-      }),
-    }).catch(() => {})
-  }
-  // #endregion
   return { best, second, dBest, dSecond }
 }
 

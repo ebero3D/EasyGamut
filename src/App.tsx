@@ -1535,7 +1535,7 @@ export default function App() {
                   </p>
                 </div>
                 <div>
-                  <Label htmlFor="maxColors">Max output colors (0 = off)</Label>
+                  <Label htmlFor="maxColors">Max colors / vectorize (0 = off)</Label>
                   <DeferredNumberInput
                     id="maxColors"
                     min={MIN_MAX_COLORS}
@@ -1553,8 +1553,10 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Caps unique colors in Expected output (and the print mix).
-                    Try 32–128 to reduce blurry dither; 0 keeps every shade.
+                    Posterizes to this many colors, merges each into solid
+                    shapes, and outlines them for sharper edges (max 256). 0 =
+                    full pixel/dither mode (softer). Try 32–128 for crisp
+                    prints.
                   </p>
                 </div>
                 <div>
