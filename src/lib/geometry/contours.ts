@@ -97,8 +97,72 @@ export function extractContours(
     if (loop.length >= 3) loops.push(loop)
   }
 
-  // Epsilon ~0.6 cell: collapses stair-steps into longer diagonal-ish edges.
-  return loops.map((loop) => simplifyClosed(loop, cellMm * 0.6))
+  // Collapse collinear stair-steps, then Chaikin-smooth corners into curves.
+  return loops.map((loop) =>
+    smoothClosedContour(simplifyClosed(loop, cellMm * 0.55), cellMm),
+  )
+}
+
+/**
+ * Round raster stair-steps into smoother outlines: Chaikin corner-cutting,
+ * then a light re-simplify so meshes stay printable.
+ */
+export function smoothClosedContour(ring: Vec2[], cellMm: number): Vec2[] {
+  if (ring.length < 3) return ring
+  let pts = ring.slice()
+  if (pointKey(pts[0]) === pointKey(pts[pts.length - 1])) pts.pop()
+  if (pts.length < 3) return ring
+
+  // 3 Chaikin iterations ≈ cubic B-spline smoothing of the polyline.
+  for (let iter = 0; iter < 3; iter++) {
+    pts = chaikinClosed(pts)
+  }
+  // Soften remaining kinks without collapsing the shape.
+  pts = laplacianSmoothClosed(pts, 2, 0.35)
+
+  const simplified = simplifyClosed(pts, cellMm * 0.22)
+  return simplified.length >= 3 ? simplified : pts
+}
+
+/** Chaikin corner cutting on a closed ring (no duplicate closing vertex). */
+export function chaikinClosed(ring: Vec2[]): Vec2[] {
+  const n = ring.length
+  if (n < 3) return ring
+  const out: Vec2[] = []
+  for (let i = 0; i < n; i++) {
+    const a = ring[i]
+    const b = ring[(i + 1) % n]
+    out.push(
+      { x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y },
+      { x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y },
+    )
+  }
+  return out
+}
+
+function laplacianSmoothClosed(
+  ring: Vec2[],
+  passes: number,
+  lambda: number,
+): Vec2[] {
+  let pts = ring.map((p) => ({ ...p }))
+  const n = pts.length
+  for (let pass = 0; pass < passes; pass++) {
+    const next: Vec2[] = new Array(n)
+    for (let i = 0; i < n; i++) {
+      const prev = pts[(i + n - 1) % n]
+      const cur = pts[i]
+      const nxt = pts[(i + 1) % n]
+      const mx = (prev.x + nxt.x) * 0.5
+      const my = (prev.y + nxt.y) * 0.5
+      next[i] = {
+        x: cur.x + lambda * (mx - cur.x),
+        y: cur.y + lambda * (my - cur.y),
+      }
+    }
+    pts = next
+  }
+  return pts
 }
 
 /** Douglas–Peucker for closed rings. */

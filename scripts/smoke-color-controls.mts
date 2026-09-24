@@ -49,6 +49,7 @@ await page.locator('text=Framed print').waitFor()
 await page.locator('text=Flip horizontal').waitFor()
 await page.locator('text=Back panel color').waitFor()
 await page.locator('text=Back panel layers').waitFor()
+await page.locator('text=possible mixes').waitFor()
 await page.locator('text=Max colors / vectorize').waitFor()
 await page.locator('text=Smallest color piece mm').waitFor()
 await page.screenshot({

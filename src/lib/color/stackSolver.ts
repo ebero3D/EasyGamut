@@ -71,6 +71,30 @@ function enumerateCounts(layers: number): Counts[] {
   return out
 }
 
+/**
+ * How many distinct CMYBW count mixes exist for `mixLayers` layers.
+ * Stars-and-bars: C(n + 5 - 1, 5 - 1) = C(n + 4, 4).
+ * This is the physical max unique output colors the solver can produce.
+ */
+export function mixPaletteSize(
+  mixLayers: number,
+  filamentKinds: number = MIX_FILAMENT_IDS.length,
+): number {
+  const n = Math.max(0, Math.floor(mixLayers))
+  const k = Math.max(1, Math.floor(filamentKinds))
+  return binomial(n + k - 1, k - 1)
+}
+
+function binomial(n: number, k: number): number {
+  if (k < 0 || n < 0 || k > n) return 0
+  const kk = Math.min(k, n - k)
+  let r = 1
+  for (let i = 1; i <= kk; i++) {
+    r = (r * (n - kk + i)) / i
+  }
+  return Math.round(r)
+}
+
 function buildPalette(
   layers: number,
   filaments: Record<FilamentId, FilamentProfile>,

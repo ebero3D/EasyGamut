@@ -27,6 +27,7 @@ import {
 } from '@/lib/color/filaments'
 import { DEFAULT_FIRST_LAYER } from '@/lib/color/firstLayer'
 import type { CellSolveResult } from '@/lib/color/stackSolver'
+import { mixPaletteSize } from '@/lib/color/stackSolver'
 import { downloadBlob } from '@/lib/export/threeMF'
 import { deltaE, predictStackColor } from '@/lib/color/forwardModel'
 import { buildSheetMeshes, type TriMesh } from '@/lib/geometry/sheet'
@@ -144,6 +145,9 @@ export default function App() {
   const totalThicknessMm = totalLayers * layerHeightMm
   const firstLayer = DEFAULT_FIRST_LAYER
   const backLabel = backingColor === 'white' ? 'white' : 'black'
+  const activeMixForPalette = calibrationMode ? calMixLayers : mixLayers
+  const maxMixColors = mixPaletteSize(activeMixForPalette)
+  const maxColorsCap = Math.min(MAX_MAX_COLORS, maxMixColors)
 
   const [fileName, setFileName] = useState<string | null>(null)
   const [sourceImg, setSourceImg] = useState<HTMLImageElement | null>(null)
@@ -243,6 +247,12 @@ export default function App() {
   useEffect(() => {
     setLayerIndex((z) => Math.min(z, Math.max(0, totalLayers - 1)))
   }, [totalLayers])
+
+  // Keep vectorize cap within the physical mix palette for current layer count.
+  useEffect(() => {
+    const cap = Math.min(MAX_MAX_COLORS, mixPaletteSize(mixLayers))
+    setMaxColors((v) => (v > cap ? cap : v))
+  }, [mixLayers])
 
   // Mark results stale when inputs change after a calculate
   useEffect(() => {
@@ -902,11 +912,19 @@ export default function App() {
               ).toFixed(2)}{' '}
               mm thick
             </span>
+            <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
+              {maxMixColors.toLocaleString()} possible mixes
+              <span className="text-[var(--color-fog)]">
+                {' '}
+                ({activeMixForPalette} mix layers)
+              </span>
+            </span>
             {outputColorCount != null &&
               (calibrationMode || status === 'ready') && (
               <span className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)] px-2 py-1">
                 {outputColorCount} unique output color
                 {outputColorCount === 1 ? '' : 's'}
+                {maxColors > 0 ? ` / max ${maxColors}` : ''}
               </span>
             )}
             {avgError != null && (calibrationMode || status === 'ready') && (
@@ -1480,9 +1498,10 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Free CMYBW mix across {mixLayers} layers (any counts). Try
-                    5–20+ to find your best match; + {backingLayers} {backLabel}{' '}
-                    back = {totalLayers} total.
+                    Free CMYBW mix across {mixLayers} layers (any counts) →{' '}
+                    {mixPaletteSize(mixLayers).toLocaleString()} possible output
+                    colors. Try 5–20+; + {backingLayers} {backLabel} back ={' '}
+                    {totalLayers} total.
                   </p>
                 </div>
                 <div>
@@ -1539,24 +1558,24 @@ export default function App() {
                   <DeferredNumberInput
                     id="maxColors"
                     min={MIN_MAX_COLORS}
-                    max={MAX_MAX_COLORS}
+                    max={maxColorsCap}
                     step={1}
                     decimals={0}
-                    value={maxColors}
+                    value={Math.min(maxColors, maxColorsCap)}
                     onCommit={(v) =>
                       setMaxColors(
                         Math.min(
-                          MAX_MAX_COLORS,
+                          maxColorsCap,
                           Math.max(MIN_MAX_COLORS, Math.round(v)),
                         ),
                       )
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Posterizes to this many colors, merges each into solid
-                    shapes, and outlines them for sharper edges (max 256). 0 =
-                    full pixel/dither mode (softer). Try 32–128 for crisp
-                    prints.
+                    Posterizes into solid shapes with smoothed outlines. Cap is{' '}
+                    {maxColorsCap.toLocaleString()} with {mixLayers} mix layers
+                    (physical max {mixPaletteSize(mixLayers).toLocaleString()}{' '}
+                    mixes). 0 = full pixel/dither mode.
                   </p>
                 </div>
                 <div>
