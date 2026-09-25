@@ -203,17 +203,41 @@ function perpDist(p: Vec2, a: Vec2, b: Vec2): number {
 }
 
 export function chaikinClosed(ring: Vec2[]): Vec2[] {
+  return chaikinClosedPreserve(ring, new Array(openRing(ring).length).fill(false))
+}
+
+/**
+ * Chaikin subdivision that keeps marked feature corners fixed so rectangles
+ * and other intentional sharp angles do not round into curves.
+ */
+export function chaikinClosedPreserve(
+  ring: Vec2[],
+  isCorner: boolean[],
+): Vec2[] {
   const pts = openRing(ring)
   const n = pts.length
   if (n < 3) return pts
+  const flags =
+    isCorner.length === n ? isCorner : new Array(n).fill(false)
   const out: Vec2[] = []
   for (let i = 0; i < n; i++) {
+    const j = (i + 1) % n
     const a = pts[i]
-    const b = pts[(i + 1) % n]
-    out.push(
-      { x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y },
-      { x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y },
-    )
+    const b = pts[j]
+    const ca = flags[i]
+    const cb = flags[j]
+    if (ca) out.push({ ...a })
+    if (!ca && !cb) {
+      out.push(
+        { x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y },
+        { x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y },
+      )
+    } else if (ca && !cb) {
+      out.push({ x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y })
+    } else if (!ca && cb) {
+      out.push({ x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y })
+    }
+    // both corners: leave the straight edge (a already emitted; b on next iter)
   }
   return out
 }
@@ -222,12 +246,18 @@ function laplacianSmoothClosed(
   ring: Vec2[],
   passes: number,
   lambda: number,
+  pinned?: boolean[],
 ): Vec2[] {
   let pts = openRing(ring).map((p) => ({ ...p }))
   const n = pts.length
+  const pin = pinned && pinned.length === n ? pinned : null
   for (let pass = 0; pass < passes; pass++) {
     const next: Vec2[] = new Array(n)
     for (let i = 0; i < n; i++) {
+      if (pin?.[i]) {
+        next[i] = { ...pts[i] }
+        continue
+      }
       const prev = pts[(i + n - 1) % n]
       const cur = pts[i]
       const nxt = pts[(i + 1) % n]
@@ -241,8 +271,76 @@ function laplacianSmoothClosed(
   return pts
 }
 
+/**
+ * True geometric corners: sharp turn + both adjacent edges longer than a
+ * stair step. Micro 90° stair corners are NOT preserved (those should smooth).
+ */
+export function detectFeatureCorners(
+  ring: Vec2[],
+  cellMm: number,
+): boolean[] {
+  const pts = openRing(ring)
+  const n = pts.length
+  const flags = new Array(n).fill(false)
+  if (n < 3) return flags
+  const minEdge = cellMm * 1.35
+  // Turn more than ~40° (cos 40° ≈ 0.766) counts as sharp.
+  const maxDot = 0.766
+  for (let i = 0; i < n; i++) {
+    const prev = pts[(i + n - 1) % n]
+    const cur = pts[i]
+    const next = pts[(i + 1) % n]
+    const dx1 = cur.x - prev.x
+    const dy1 = cur.y - prev.y
+    const dx2 = next.x - cur.x
+    const dy2 = next.y - cur.y
+    const len1 = Math.hypot(dx1, dy1)
+    const len2 = Math.hypot(dx2, dy2)
+    if (len1 < minEdge || len2 < minEdge) continue
+    const dot = (dx1 * dx2 + dy1 * dy2) / (len1 * len2)
+    if (dot < maxDot) flags[i] = true
+  }
+  return flags
+}
+
+/** Douglas–Peucker that never drops marked corner indices. */
+export function simplifyClosedPreserve(
+  ring: Vec2[],
+  epsilon: number,
+  isCorner: boolean[],
+): Vec2[] {
+  const open = openRing(ring)
+  if (open.length <= 4 || epsilon <= 0) return open
+  if (isCorner.length !== open.length) {
+    return simplifyClosed(open, epsilon)
+  }
+  // Split into chains between consecutive feature corners; simplify each.
+  const cornerIdx: number[] = []
+  for (let i = 0; i < open.length; i++) if (isCorner[i]) cornerIdx.push(i)
+  if (cornerIdx.length < 2) return simplifyClosed(open, epsilon)
+
+  const out: Vec2[] = []
+  for (let c = 0; c < cornerIdx.length; c++) {
+    const start = cornerIdx[c]
+    const end = cornerIdx[(c + 1) % cornerIdx.length]
+    const chain: Vec2[] = [{ ...open[start] }]
+    if (start < end) {
+      for (let i = start + 1; i <= end; i++) chain.push(open[i])
+    } else {
+      for (let i = start + 1; i < open.length; i++) chain.push(open[i])
+      for (let i = 0; i <= end; i++) chain.push(open[i])
+    }
+    const simplified = douglasPeucker(chain, epsilon)
+    // omit last point — it is the next corner, emitted at start of next chain
+    for (let i = 0; i < simplified.length - 1; i++) out.push(simplified[i])
+  }
+  return out.length >= 3 ? out : open
+}
+
 /** Collapse stairs, then Chaikin-smooth into curved SVG-like outlines.
  * `smoothFactor`: 0 = keep near-stair edges, 1 = default, up to 3 = heavy.
+ * True sharp corners (long adjacent edges) stay pinned so rectangles do not
+ * round into soft ovals.
  */
 export function smoothClosedContour(
   ring: Vec2[],
@@ -254,7 +352,6 @@ export function smoothClosedContour(
 
   const f = Math.max(0, Math.min(3, smoothFactor))
   if (f <= 0.001) {
-    // Light simplify only — preserves pixel stairs for tuning comparisons.
     const kept = simplifyClosed(pts, cellMm * 0.25)
     return kept.length >= 3 ? kept : pts
   }
@@ -265,10 +362,21 @@ export function smoothClosedContour(
   const lapPasses = Math.max(0, Math.round(f * 2))
   const lapLambda = Math.min(0.55, 0.18 + 0.14 * f)
 
+  // Pre-simplify lightly, then pin real corners before Chaikin.
   pts = simplifyClosed(pts, preEps)
-  for (let i = 0; i < chaikinPasses; i++) pts = chaikinClosed(pts)
-  if (lapPasses > 0) pts = laplacianSmoothClosed(pts, lapPasses, lapLambda)
-  pts = simplifyClosed(pts, postEps)
+  let corners = detectFeatureCorners(pts, cellMm)
+
+  for (let i = 0; i < chaikinPasses; i++) {
+    pts = chaikinClosedPreserve(pts, corners)
+    // Re-detect: new midpoints are never corners; old corners stay near same spots.
+    corners = detectFeatureCorners(pts, cellMm)
+  }
+  if (lapPasses > 0) {
+    pts = laplacianSmoothClosed(pts, lapPasses, lapLambda, corners)
+  }
+  pts = simplifyClosedPreserve(pts, postEps, corners)
+  // Final snap: if a corner drifted slightly, re-detect and that is fine —
+  // the important part is Chaikin/Laplacian did not round long-edge corners.
   return pts.length >= 3 ? pts : openRing(ring)
 }
 

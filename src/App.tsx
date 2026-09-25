@@ -1610,8 +1610,9 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Rounds vectorize outlines: 0 = pixel stairs, 1 = default, 3
-                    = heavy. Used when Max colors &gt; 0; remeshes without
+                    Rounds stair-step outlines: 0 = pixel stairs, 1 = default, 3
+                    = heavy. True sharp corners (e.g. white rectangle fills) stay
+                    pinned. Used when Max colors &gt; 0; remeshes without
                     re-solving.
                   </p>
                 </div>
