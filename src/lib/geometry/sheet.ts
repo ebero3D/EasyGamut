@@ -1,10 +1,5 @@
 import { FILAMENT_IDS, type BackingColor, type FilamentId } from '../color/filaments'
 import type { CellSolveResult } from '../color/stackSolver'
-import {
-  buildMask,
-  extrudePathPolygons,
-  maskToPathPolygons,
-} from './contours'
 
 export interface Vec3 {
   x: number
@@ -33,11 +28,12 @@ export interface SheetBuildInput {
   borderWidthMm: number
   borderRadiusMm: number
   /**
-   * When true (max-colors / vectorize mode), mesh from SVG path outlines.
-   * When false, use greedy voxel boxes (better for dithered pixel stacks).
+   * When true (max-colors / vectorize mode), mesh solid regions on a finer
+   * grid with optional majority rounding (svgSmoothFactor). Independent SVG
+   * extrusions are avoided — they overlap neighbors and break slicers.
    */
   vectorize?: boolean
-  /** SVG outline smoothing strength (0–3). Only used when vectorize is true. */
+  /** Stair-rounding strength on the fine grid (0–3). Only when vectorize. */
   svgSmoothFactor?: number
 }
 
@@ -208,10 +204,10 @@ const EMPTY = 255
 /**
  * Mesh the sheet for 3MF export.
  *
- * - vectorize=true: SVG-style path polygons (smoothed outlines + holes) →
- *   earcut → extruded prisms (crisp region edges).
- * - vectorize=false: greedy voxel boxes (merge runs in X/Y/Z) for dithered
- *   pixel stacks without exploding into thousands of tiny outlines.
+ * - vectorize=true: upsample solid regions, optional majority rounding for
+ *   softer stairs, then greedy boxes — keeps a watertight color partition
+ *   (no overlapping filament volumes / slicer mesh errors).
+ * - vectorize=false: greedy voxel boxes on the native cell grid (dither mode).
  *
  * Frame: border extrudes outward from the photo; outer corners are rounded.
  */
@@ -283,7 +279,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
   }
 
   if (vectorize) {
-    meshFromSvgPaths(
+    meshFromVectorizeGrid(
       volume,
       outerWidth,
       outerHeight,
@@ -331,7 +327,11 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
 
 type BucketMap = Record<FilamentId, { positions: number[]; indices: number[] }>
 
-function meshFromSvgPaths(
+/**
+ * Vectorize meshing that cannot create overlaps/gaps between filaments:
+ * upsample the label grid, soften stairs with majority votes, greedy-box mesh.
+ */
+function meshFromVectorizeGrid(
   volume: Uint8Array,
   outerWidth: number,
   outerHeight: number,
@@ -341,69 +341,95 @@ function meshFromSvgPaths(
   buckets: BucketMap,
   svgSmoothFactor: number,
 ) {
-  const layerSize = outerWidth * outerHeight
-  for (let z = 0; z < totalLayers; ) {
-    let zEnd = z + 1
-    growZ: while (zEnd < totalLayers) {
-      for (let i = 0; i < layerSize; i++) {
-        if (volume[z * layerSize + i] !== volume[zEnd * layerSize + i]) {
-          break growZ
-        }
-      }
-      zEnd++
-    }
+  const f = Math.max(0, Math.min(3, svgSmoothFactor))
+  const scale = f <= 0.001 ? 1 : Math.min(4, Math.max(2, Math.round(1 + f)))
+  const majorityPasses = f <= 0.001 ? 0 : Math.max(1, Math.round(f * 2))
 
-    for (let fi = 0; fi < INDEX_FIL.length; fi++) {
-      const fil = INDEX_FIL[fi]
-      const bucket = buckets[fil]
-      const mask = buildMask(
-        layerSize,
-        (i) => volume[z * layerSize + i] === fi,
-      )
-      let any = false
-      for (let i = 0; i < mask.length; i++) {
-        if (mask[i]) {
-          any = true
-          break
-        }
-      }
-      if (!any) continue
+  if (scale === 1 && majorityPasses === 0) {
+    meshFromGreedyBoxes(
+      volume,
+      outerWidth,
+      outerHeight,
+      totalLayers,
+      cellMm,
+      layerH,
+      buckets,
+    )
+    return
+  }
 
-      const polys = maskToPathPolygons(
-        mask,
-        outerWidth,
-        outerHeight,
-        cellMm,
-        svgSmoothFactor,
-      )
-      if (polys.length === 0) {
-        for (let y = 0; y < outerHeight; y++) {
-          for (let x = 0; x < outerWidth; x++) {
-            if (mask[y * outerWidth + x]) {
-              appendBox(
-                bucket.positions,
-                bucket.indices,
-                x * cellMm,
-                y * cellMm,
-                z * layerH,
-                (x + 1) * cellMm,
-                (y + 1) * cellMm,
-                zEnd * layerH,
-              )
-            }
+  const fineW = outerWidth * scale
+  const fineH = outerHeight * scale
+  const fineCell = cellMm / scale
+  const fineVolume = new Uint8Array(fineW * fineH * totalLayers)
+
+  for (let z = 0; z < totalLayers; z++) {
+    for (let y = 0; y < outerHeight; y++) {
+      for (let x = 0; x < outerWidth; x++) {
+        const lab = volume[(z * outerHeight + y) * outerWidth + x]
+        for (let dy = 0; dy < scale; dy++) {
+          for (let dx = 0; dx < scale; dx++) {
+            const fy = y * scale + dy
+            const fx = x * scale + dx
+            fineVolume[(z * fineH + fy) * fineW + fx] = lab
           }
         }
-        continue
       }
-      extrudePathPolygons(
-        polys,
-        z * layerH,
-        zEnd * layerH,
-        bucket.positions,
-        bucket.indices,
-      )
     }
-    z = zEnd
+  }
+
+  for (let pass = 0; pass < majorityPasses; pass++) {
+    majorityFilterVolume(fineVolume, fineW, fineH, totalLayers)
+  }
+
+  meshFromGreedyBoxes(
+    fineVolume,
+    fineW,
+    fineH,
+    totalLayers,
+    fineCell,
+    layerH,
+    buckets,
+  )
+}
+
+/** In-place 2D majority filter per Z slice (4-neighborhood + self). */
+function majorityFilterVolume(
+  volume: Uint8Array,
+  width: number,
+  height: number,
+  totalLayers: number,
+) {
+  const layerSize = width * height
+  const next = new Uint8Array(layerSize)
+  for (let z = 0; z < totalLayers; z++) {
+    const base = z * layerSize
+    for (let y = 0; y < height; y++) {
+      for (let x = 0; x < width; x++) {
+        const counts = new Map<number, number>()
+        const bump = (lab: number) => {
+          if (lab === EMPTY) return
+          counts.set(lab, (counts.get(lab) ?? 0) + 1)
+        }
+        const i = y * width + x
+        bump(volume[base + i])
+        if (x > 0) bump(volume[base + i - 1])
+        if (x + 1 < width) bump(volume[base + i + 1])
+        if (y > 0) bump(volume[base + i - width])
+        if (y + 1 < height) bump(volume[base + i + width])
+
+        let best = volume[base + i]
+        let bestN = -1
+        for (const [lab, n] of counts) {
+          if (n > bestN || (n === bestN && lab < best)) {
+            best = lab
+            bestN = n
+          }
+        }
+        next[i] = best
+      }
+    }
+    volume.set(next, base)
   }
 }
 

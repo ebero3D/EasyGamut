@@ -1592,7 +1592,7 @@ export default function App() {
                   </p>
                 </div>
                 <div>
-                  <Label htmlFor="svgSmooth">SVG smooth factor</Label>
+                  <Label htmlFor="svgSmooth">Edge smooth factor</Label>
                   <DeferredNumberInput
                     id="svgSmooth"
                     min={MIN_SVG_SMOOTH}
@@ -1610,10 +1610,9 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Rounds stair-step outlines: 0 = pixel stairs, 1 = default, 3
-                    = heavy. True sharp corners (e.g. white rectangle fills) stay
-                    pinned. Used when Max colors &gt; 0; remeshes without
-                    re-solving.
+                    Softens stair-steps on a finer mesh grid: 0 = coarse
+                    pixels, 1 = default, 3 = finer. Keeps colors watertight
+                    (no overlapping volumes). Used when Max colors &gt; 0.
                   </p>
                 </div>
                 <div>
