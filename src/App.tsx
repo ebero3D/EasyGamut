@@ -541,6 +541,7 @@ export default function App() {
         totalThicknessMm,
         borderWidthMm,
         borderRadiusMm,
+        vectorize: maxColors > 0,
       })
       setMeshes(built)
     } catch (e) {
@@ -557,6 +558,7 @@ export default function App() {
     totalThicknessMm,
     borderWidthMm,
     borderRadiusMm,
+    maxColors,
   ])
 
   const onDrop = useCallback(
@@ -1572,9 +1574,10 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Posterizes into solid color regions (no dither speckles).
-                    Cap is {maxColorsCap.toLocaleString()} with {mixLayers} mix
-                    layers (physical max{' '}
+                    Posterizes to solid regions, traces SVG outlines (smoothed
+                    paths with holes), then triangulates those into the 3MF —
+                    not pixel boxes. Cap is {maxColorsCap.toLocaleString()} with{' '}
+                    {mixLayers} mix layers (physical max{' '}
                     {mixPaletteSize(mixLayers).toLocaleString()} mixes). 0 =
                     full pixel/dither mode.
                   </p>

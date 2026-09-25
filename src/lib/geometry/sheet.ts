@@ -1,5 +1,10 @@
 import { FILAMENT_IDS, type BackingColor, type FilamentId } from '../color/filaments'
 import type { CellSolveResult } from '../color/stackSolver'
+import {
+  buildMask,
+  extrudePathPolygons,
+  maskToPathPolygons,
+} from './contours'
 
 export interface Vec3 {
   x: number
@@ -27,6 +32,11 @@ export interface SheetBuildInput {
   totalThicknessMm: number
   borderWidthMm: number
   borderRadiusMm: number
+  /**
+   * When true (max-colors / vectorize mode), mesh from SVG path outlines.
+   * When false, use greedy voxel boxes (better for dithered pixel stacks).
+   */
+  vectorize?: boolean
 }
 
 /** Per-cell role on the expanded (image + outward frame) grid. */
@@ -194,9 +204,12 @@ const INDEX_FIL: FilamentId[] = ['cyan', 'magenta', 'yellow', 'black', 'white']
 const EMPTY = 255
 
 /**
- * Greedy-mesh the sheet: merge runs in X, then Y, then Z so large flat
- * regions become a handful of boxes instead of one box per cell.
- * That keeps 3MF XML under JavaScript string / memory limits.
+ * Mesh the sheet for 3MF export.
+ *
+ * - vectorize=true: SVG-style path polygons (smoothed outlines + holes) →
+ *   earcut → extruded prisms (crisp region edges).
+ * - vectorize=false: greedy voxel boxes (merge runs in X/Y/Z) for dithered
+ *   pixel stacks without exploding into thousands of tiny outlines.
  *
  * Frame: border extrudes outward from the photo; outer corners are rounded.
  */
@@ -212,6 +225,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     totalThicknessMm,
     borderWidthMm,
     borderRadiusMm,
+    vectorize = false,
   } = input
 
   const totalLayers = mixLayers + backingLayers
@@ -265,6 +279,132 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     }
   }
 
+  if (vectorize) {
+    meshFromSvgPaths(
+      volume,
+      outerWidth,
+      outerHeight,
+      totalLayers,
+      cellMm,
+      layerH,
+      buckets,
+    )
+  } else {
+    meshFromGreedyBoxes(
+      volume,
+      outerWidth,
+      outerHeight,
+      totalLayers,
+      cellMm,
+      layerH,
+      buckets,
+    )
+  }
+
+  const nameMap: Record<FilamentId, string> = {
+    cyan: 'Cyan',
+    magenta: 'Magenta',
+    yellow: 'Yellow',
+    black: 'Black',
+    white: 'White',
+  }
+
+  // Emit White→Black→Yellow→Magenta→Cyan so PrusaSlicer / similar assign
+  // extruders in the order operators typically load those spools.
+  const meshes: TriMesh[] = []
+  for (const id of [...FILAMENT_IDS].reverse()) {
+    const b = buckets[id]
+    if (!b || b.positions.length === 0) continue
+    meshes.push({
+      name: nameMap[id],
+      filament: id,
+      vertices: new Float32Array(b.positions),
+      indices: new Uint32Array(b.indices),
+    })
+  }
+  return meshes
+}
+
+type BucketMap = Record<FilamentId, { positions: number[]; indices: number[] }>
+
+function meshFromSvgPaths(
+  volume: Uint8Array,
+  outerWidth: number,
+  outerHeight: number,
+  totalLayers: number,
+  cellMm: number,
+  layerH: number,
+  buckets: BucketMap,
+) {
+  const layerSize = outerWidth * outerHeight
+  for (let z = 0; z < totalLayers; ) {
+    let zEnd = z + 1
+    growZ: while (zEnd < totalLayers) {
+      for (let i = 0; i < layerSize; i++) {
+        if (volume[z * layerSize + i] !== volume[zEnd * layerSize + i]) {
+          break growZ
+        }
+      }
+      zEnd++
+    }
+
+    for (let fi = 0; fi < INDEX_FIL.length; fi++) {
+      const fil = INDEX_FIL[fi]
+      const bucket = buckets[fil]
+      const mask = buildMask(
+        layerSize,
+        (i) => volume[z * layerSize + i] === fi,
+      )
+      let any = false
+      for (let i = 0; i < mask.length; i++) {
+        if (mask[i]) {
+          any = true
+          break
+        }
+      }
+      if (!any) continue
+
+      const polys = maskToPathPolygons(mask, outerWidth, outerHeight, cellMm)
+      if (polys.length === 0) {
+        for (let y = 0; y < outerHeight; y++) {
+          for (let x = 0; x < outerWidth; x++) {
+            if (mask[y * outerWidth + x]) {
+              appendBox(
+                bucket.positions,
+                bucket.indices,
+                x * cellMm,
+                y * cellMm,
+                z * layerH,
+                (x + 1) * cellMm,
+                (y + 1) * cellMm,
+                zEnd * layerH,
+              )
+            }
+          }
+        }
+        continue
+      }
+      extrudePathPolygons(
+        polys,
+        z * layerH,
+        zEnd * layerH,
+        bucket.positions,
+        bucket.indices,
+      )
+    }
+    z = zEnd
+  }
+}
+
+function meshFromGreedyBoxes(
+  volume: Uint8Array,
+  outerWidth: number,
+  outerHeight: number,
+  totalLayers: number,
+  cellMm: number,
+  layerH: number,
+  buckets: BucketMap,
+) {
   const visited = new Uint8Array(volume.length)
 
   const at = (x: number, y: number, z: number) =>
@@ -333,29 +473,6 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
       }
     }
   }
-
-  const nameMap: Record<FilamentId, string> = {
-    cyan: 'Cyan',
-    magenta: 'Magenta',
-    yellow: 'Yellow',
-    black: 'Black',
-    white: 'White',
-  }
-
-  // Emit White→Black→Yellow→Magenta→Cyan so PrusaSlicer / similar assign
-  // extruders in the order operators typically load those spools.
-  const meshes: TriMesh[] = []
-  for (const id of [...FILAMENT_IDS].reverse()) {
-    const b = buckets[id]
-    if (!b || b.positions.length === 0) continue
-    meshes.push({
-      name: nameMap[id],
-      filament: id,
-      vertices: new Float32Array(b.positions),
-      indices: new Uint32Array(b.indices),
-    })
-  }
-  return meshes
 }
 
 export interface TemplateInfo {

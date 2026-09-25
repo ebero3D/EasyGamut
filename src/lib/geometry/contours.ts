@@ -1,23 +1,85 @@
 /**
- * Contour extraction + polygon extrusion for solid filament regions.
- * Boundary edges of solid cells → linked loops → Douglas–Peucker simplify →
- * ear-clip tris → prism. Softens stair-step pixel edges into cleaner outlines.
+ * Bitmap mask → SVG-style path rings → hole-aware triangulation (earcut) → prism.
+ * This is the vector path the slicer mesh should follow, not per-cell boxes.
  */
+import earcut from 'earcut'
 
 export interface Vec2 {
   x: number
   y: number
 }
 
+export interface PathRing {
+  points: Vec2[]
+  /** Signed area (CCW positive with Y-up). */
+  area: number
+}
+
+export interface PathPolygon {
+  outer: Vec2[]
+  holes: Vec2[][]
+}
+
 function pointKey(p: Vec2): string {
   return `${p.x.toFixed(4)},${p.y.toFixed(4)}`
 }
 
-/**
- * Extract closed contours from a row-major boolean mask (true = solid).
- * Coordinates are in mm with origin at the corner of cell (0,0).
- */
-export function extractContours(
+function signedArea(ring: Vec2[]): number {
+  let a = 0
+  for (let i = 0; i < ring.length; i++) {
+    const p = ring[i]
+    const q = ring[(i + 1) % ring.length]
+    a += p.x * q.y - q.x * p.y
+  }
+  return a * 0.5
+}
+
+function centroid(ring: Vec2[]): Vec2 {
+  let x = 0
+  let y = 0
+  for (const p of ring) {
+    x += p.x
+    y += p.y
+  }
+  const n = Math.max(1, ring.length)
+  return { x: x / n, y: y / n }
+}
+
+function pointInRing(p: Vec2, ring: Vec2[]): boolean {
+  // Ray cast
+  let inside = false
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const xi = ring[i].x
+    const yi = ring[i].y
+    const xj = ring[j].x
+    const yj = ring[j].y
+    const intersect =
+      yi > p.y !== yj > p.y &&
+      p.x < ((xj - xi) * (p.y - yi)) / (yj - yi + 1e-15) + xi
+    if (intersect) inside = !inside
+  }
+  return inside
+}
+
+function ensureWinding(ring: Vec2[], wantCcw: boolean): Vec2[] {
+  const a = signedArea(ring)
+  const isCcw = a > 0
+  if (wantCcw === isCcw) return ring
+  return ring.slice().reverse()
+}
+
+function openRing(ring: Vec2[]): Vec2[] {
+  if (
+    ring.length > 1 &&
+    pointKey(ring[0]) === pointKey(ring[ring.length - 1])
+  ) {
+    return ring.slice(0, -1)
+  }
+  return ring
+}
+
+/** Boundary edges of solid cells → linked closed loops (stair-step). */
+export function extractRawLoops(
   mask: Uint8Array,
   width: number,
   height: number,
@@ -94,89 +156,17 @@ export function extractContours(
       if (pointKey(cur) === pointKey(s.a)) break
       loop.push({ ...cur })
     }
-    if (loop.length >= 3) loops.push(loop)
+    if (loop.length >= 3) loops.push(openRing(loop))
   }
-
-  // Collapse collinear stair-steps, then Chaikin-smooth corners into curves.
-  return loops.map((loop) =>
-    smoothClosedContour(simplifyClosed(loop, cellMm * 0.55), cellMm),
-  )
+  return loops
 }
 
-/**
- * Round raster stair-steps into smoother outlines: Chaikin corner-cutting,
- * then a light re-simplify so meshes stay printable.
- */
-export function smoothClosedContour(ring: Vec2[], cellMm: number): Vec2[] {
-  if (ring.length < 3) return ring
-  let pts = ring.slice()
-  if (pointKey(pts[0]) === pointKey(pts[pts.length - 1])) pts.pop()
-  if (pts.length < 3) return ring
-
-  // 3 Chaikin iterations ≈ cubic B-spline smoothing of the polyline.
-  for (let iter = 0; iter < 3; iter++) {
-    pts = chaikinClosed(pts)
-  }
-  // Soften remaining kinks without collapsing the shape.
-  pts = laplacianSmoothClosed(pts, 2, 0.35)
-
-  const simplified = simplifyClosed(pts, cellMm * 0.22)
-  return simplified.length >= 3 ? simplified : pts
-}
-
-/** Chaikin corner cutting on a closed ring (no duplicate closing vertex). */
-export function chaikinClosed(ring: Vec2[]): Vec2[] {
-  const n = ring.length
-  if (n < 3) return ring
-  const out: Vec2[] = []
-  for (let i = 0; i < n; i++) {
-    const a = ring[i]
-    const b = ring[(i + 1) % n]
-    out.push(
-      { x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y },
-      { x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y },
-    )
-  }
-  return out
-}
-
-function laplacianSmoothClosed(
-  ring: Vec2[],
-  passes: number,
-  lambda: number,
-): Vec2[] {
-  let pts = ring.map((p) => ({ ...p }))
-  const n = pts.length
-  for (let pass = 0; pass < passes; pass++) {
-    const next: Vec2[] = new Array(n)
-    for (let i = 0; i < n; i++) {
-      const prev = pts[(i + n - 1) % n]
-      const cur = pts[i]
-      const nxt = pts[(i + 1) % n]
-      const mx = (prev.x + nxt.x) * 0.5
-      const my = (prev.y + nxt.y) * 0.5
-      next[i] = {
-        x: cur.x + lambda * (mx - cur.x),
-        y: cur.y + lambda * (my - cur.y),
-      }
-    }
-    pts = next
-  }
-  return pts
-}
-
-/** Douglas–Peucker for closed rings. */
 export function simplifyClosed(ring: Vec2[], epsilon: number): Vec2[] {
   if (ring.length <= 4 || epsilon <= 0) return ring
-  const open = ring.slice()
-  if (
-    open.length > 1 &&
-    pointKey(open[0]) === pointKey(open[open.length - 1])
-  ) {
-    open.pop()
-  }
+  const open = openRing(ring)
+  if (open.length < 3) return ring
   const simplified = douglasPeucker(open, epsilon)
-  return simplified.length >= 3 ? simplified : ring
+  return simplified.length >= 3 ? simplified : open
 }
 
 function douglasPeucker(points: Vec2[], epsilon: number): Vec2[] {
@@ -212,92 +202,207 @@ function perpDist(p: Vec2, a: Vec2, b: Vec2): number {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy))
 }
 
-/** Ear-clip triangulation of a simple polygon. */
-export function triangulate(ring: Vec2[]): number[] {
-  const n = ring.length
-  if (n < 3) return []
-  const idxs: number[] = []
-  for (let i = 0; i < n; i++) idxs.push(i)
-  if (signedArea(ring) < 0) idxs.reverse()
+export function chaikinClosed(ring: Vec2[]): Vec2[] {
+  const pts = openRing(ring)
+  const n = pts.length
+  if (n < 3) return pts
+  const out: Vec2[] = []
+  for (let i = 0; i < n; i++) {
+    const a = pts[i]
+    const b = pts[(i + 1) % n]
+    out.push(
+      { x: 0.75 * a.x + 0.25 * b.x, y: 0.75 * a.y + 0.25 * b.y },
+      { x: 0.25 * a.x + 0.75 * b.x, y: 0.25 * a.y + 0.75 * b.y },
+    )
+  }
+  return out
+}
 
-  const tris: number[] = []
-  let guard = 0
-  while (idxs.length > 3 && guard++ < n * n) {
-    let clipped = false
-    for (let i = 0; i < idxs.length; i++) {
-      const i0 = idxs[(i + idxs.length - 1) % idxs.length]
-      const i1 = idxs[i]
-      const i2 = idxs[(i + 1) % idxs.length]
-      const a = ring[i0]
-      const b = ring[i1]
-      const c = ring[i2]
-      if (!isConvex(a, b, c)) continue
-      let ear = true
-      for (let j = 0; j < idxs.length; j++) {
-        const ik = idxs[j]
-        if (ik === i0 || ik === i1 || ik === i2) continue
-        if (pointInTri(ring[ik], a, b, c)) {
-          ear = false
-          break
-        }
+function laplacianSmoothClosed(
+  ring: Vec2[],
+  passes: number,
+  lambda: number,
+): Vec2[] {
+  let pts = openRing(ring).map((p) => ({ ...p }))
+  const n = pts.length
+  for (let pass = 0; pass < passes; pass++) {
+    const next: Vec2[] = new Array(n)
+    for (let i = 0; i < n; i++) {
+      const prev = pts[(i + n - 1) % n]
+      const cur = pts[i]
+      const nxt = pts[(i + 1) % n]
+      next[i] = {
+        x: cur.x + lambda * ((prev.x + nxt.x) * 0.5 - cur.x),
+        y: cur.y + lambda * ((prev.y + nxt.y) * 0.5 - cur.y),
       }
-      if (!ear) continue
-      tris.push(i0, i1, i2)
-      idxs.splice(i, 1)
-      clipped = true
-      break
     }
-    if (!clipped) break
+    pts = next
   }
-  if (idxs.length === 3) tris.push(idxs[0], idxs[1], idxs[2])
-  return tris
+  return pts
 }
 
-function signedArea(ring: Vec2[]): number {
-  let a = 0
-  for (let i = 0; i < ring.length; i++) {
-    const p = ring[i]
-    const q = ring[(i + 1) % ring.length]
-    a += p.x * q.y - q.x * p.y
+/** Collapse stairs, then Chaikin-smooth into curved SVG-like outlines. */
+export function smoothClosedContour(ring: Vec2[], cellMm: number): Vec2[] {
+  let pts = openRing(ring)
+  if (pts.length < 3) return pts
+  pts = simplifyClosed(pts, cellMm * 0.45)
+  for (let i = 0; i < 3; i++) pts = chaikinClosed(pts)
+  pts = laplacianSmoothClosed(pts, 2, 0.35)
+  pts = simplifyClosed(pts, cellMm * 0.18)
+  return pts.length >= 3 ? pts : openRing(ring)
+}
+
+/**
+ * Build SVG path polygons from a binary mask: smooth rings, nest holes.
+ */
+export function maskToPathPolygons(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  cellMm: number,
+): PathPolygon[] {
+  const raw = extractRawLoops(mask, width, height, cellMm)
+  const rings: PathRing[] = raw
+    .map((loop) => smoothClosedContour(loop, cellMm))
+    .filter((p) => p.length >= 3)
+    .map((points) => ({ points, area: signedArea(points) }))
+
+  // Largest |area| first so outers are claimed before nested rings.
+  rings.sort((a, b) => Math.abs(b.area) - Math.abs(a.area))
+
+  const parent = new Array<number>(rings.length).fill(-1)
+  for (let i = 0; i < rings.length; i++) {
+    const c = centroid(rings[i].points)
+    let best = -1
+    let bestArea = Infinity
+    for (let j = 0; j < i; j++) {
+      // only consider larger rings as possible parents
+      if (Math.abs(rings[j].area) <= Math.abs(rings[i].area)) continue
+      if (!pointInRing(c, rings[j].points)) continue
+      const aa = Math.abs(rings[j].area)
+      if (aa < bestArea) {
+        bestArea = aa
+        best = j
+      }
+    }
+    parent[i] = best
   }
-  return a * 0.5
+
+  const polys: PathPolygon[] = []
+  const holesOf = new Map<number, number[]>()
+  for (let i = 0; i < rings.length; i++) {
+    const p = parent[i]
+    if (p < 0) {
+      polys.push({
+        outer: ensureWinding(rings[i].points, true),
+        holes: [],
+      })
+      // map ring index → poly index via side channel
+      ;(holesOf as Map<number, number[]>).set(i, [])
+    } else {
+      const list = holesOf.get(p) ?? []
+      list.push(i)
+      holesOf.set(p, list)
+    }
+  }
+
+  // Rebuild polys with holes attached (outers only)
+  const out: PathPolygon[] = []
+  for (let i = 0; i < rings.length; i++) {
+    if (parent[i] >= 0) continue
+    const holeIdxs = holesOf.get(i) ?? []
+    // Direct children only (hole of this outer, not nested deeper)
+    const holes = holeIdxs
+      .filter((h) => parent[h] === i)
+      .map((h) => ensureWinding(rings[h].points, false))
+    out.push({
+      outer: ensureWinding(rings[i].points, true),
+      holes,
+    })
+  }
+  return out
 }
 
-function isConvex(a: Vec2, b: Vec2, c: Vec2): boolean {
-  return (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x) > 1e-9
+/** Serialize path polygons to an SVG path `d` attribute string (Y flipped). */
+export function pathPolygonsToSvgD(
+  polys: PathPolygon[],
+  heightMm: number,
+): string {
+  const parts: string[] = []
+  const emit = (ring: Vec2[], close: boolean) => {
+    if (ring.length < 2) return
+    const fy = (y: number) => heightMm - y
+    parts.push(`M${ring[0].x.toFixed(3)} ${fy(ring[0].y).toFixed(3)}`)
+    for (let i = 1; i < ring.length; i++) {
+      parts.push(`L${ring[i].x.toFixed(3)} ${fy(ring[i].y).toFixed(3)}`)
+    }
+    if (close) parts.push('Z')
+  }
+  for (const poly of polys) {
+    emit(poly.outer, true)
+    for (const h of poly.holes) emit(h, true)
+  }
+  return parts.join(' ')
 }
 
-function pointInTri(p: Vec2, a: Vec2, b: Vec2, c: Vec2): boolean {
-  const area = (x1: Vec2, y1: Vec2, z1: Vec2) =>
-    (y1.x - x1.x) * (z1.y - x1.y) - (y1.y - x1.y) * (z1.x - x1.x)
-  const a0 = area(a, b, c)
-  const a1 = area(p, b, c)
-  const a2 = area(a, p, c)
-  const a3 = area(a, b, p)
-  const hasNeg = a1 < 0 || a2 < 0 || a3 < 0
-  const hasPos = a1 > 0 || a2 > 0 || a3 > 0
-  if (hasNeg && hasPos) return false
-  return Math.abs(a1) + Math.abs(a2) + Math.abs(a3) <= Math.abs(a0) + 1e-6
+export function pathPolygonsToSvg(
+  polys: PathPolygon[],
+  widthMm: number,
+  heightMm: number,
+  fill = '#4a8',
+): string {
+  const d = pathPolygonsToSvgD(polys, heightMm)
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${widthMm}" height="${heightMm}" viewBox="0 0 ${widthMm} ${heightMm}"><path d="${d}" fill="${fill}" fill-rule="evenodd" stroke="#9cf" stroke-width="${Math.max(0.05, widthMm / 400)}"/></svg>`
 }
 
-/** Extrude closed rings into a prism between z0 and z1. */
-export function extrudeContours(
-  loops: Vec2[][],
+/**
+ * Triangulate outer+holes with earcut. Returns flat xyz-ready 2D verts and
+ * triangle indices into that vertex list.
+ */
+export function triangulatePathPolygon(poly: PathPolygon): {
+  vertices: Vec2[]
+  indices: number[]
+} {
+  const vertices: Vec2[] = []
+  const holeIndices: number[] = []
+  const flat: number[] = []
+
+  const pushRing = (ring: Vec2[]) => {
+    for (const p of ring) {
+      vertices.push(p)
+      flat.push(p.x, p.y)
+    }
+  }
+
+  pushRing(poly.outer)
+  for (const hole of poly.holes) {
+    holeIndices.push(vertices.length)
+    pushRing(hole)
+  }
+
+  const tris = earcut(flat, holeIndices.length ? holeIndices : undefined, 2)
+  return { vertices, indices: tris }
+}
+
+/** Extrude path polygons into a prism between z0 and z1. */
+export function extrudePathPolygons(
+  polys: PathPolygon[],
   z0: number,
   z1: number,
   positions: number[],
   indices: number[],
 ) {
-  for (const ring of loops) {
-    if (ring.length < 3) continue
-    const tris = triangulate(ring)
-    if (tris.length < 3) continue
+  for (const poly of polys) {
+    if (poly.outer.length < 3) continue
+    const { vertices, indices: tris } = triangulatePathPolygon(poly)
+    if (tris.length < 3 || vertices.length < 3) continue
 
     const base = positions.length / 3
-    const n = ring.length
-    for (const p of ring) positions.push(p.x, p.y, z0)
-    for (const p of ring) positions.push(p.x, p.y, z1)
+    const n = vertices.length
+    for (const p of vertices) positions.push(p.x, p.y, z0)
+    for (const p of vertices) positions.push(p.x, p.y, z1)
 
+    // bottom (flip), top
     for (let i = 0; i < tris.length; i += 3) {
       indices.push(base + tris[i], base + tris[i + 2], base + tris[i + 1])
     }
@@ -308,13 +413,21 @@ export function extrudeContours(
         base + n + tris[i + 2],
       )
     }
-    for (let i = 0; i < n; i++) {
-      const j = (i + 1) % n
-      const b0 = base + i
-      const b1 = base + j
-      const t0 = base + n + i
-      const t1 = base + n + j
-      indices.push(b0, b1, t1, b0, t1, t0)
+
+    // Side walls along every ring edge
+    const rings = [poly.outer, ...poly.holes]
+    let cursor = 0
+    for (const ring of rings) {
+      const rn = ring.length
+      for (let i = 0; i < rn; i++) {
+        const j = (i + 1) % rn
+        const b0 = base + cursor + i
+        const b1 = base + cursor + j
+        const t0 = base + n + cursor + i
+        const t1 = base + n + cursor + j
+        indices.push(b0, b1, t1, b0, t1, t0)
+      }
+      cursor += rn
     }
   }
 }
@@ -326,4 +439,36 @@ export function buildMask(
   const m = new Uint8Array(count)
   for (let i = 0; i < count; i++) m[i] = pred(i) ? 1 : 0
   return m
+}
+
+/** @deprecated Prefer maskToPathPolygons — kept for tests. */
+export function extractContours(
+  mask: Uint8Array,
+  width: number,
+  height: number,
+  cellMm: number,
+): Vec2[][] {
+  return maskToPathPolygons(mask, width, height, cellMm).map((p) => p.outer)
+}
+
+/** @deprecated Prefer extrudePathPolygons. */
+export function extrudeContours(
+  loops: Vec2[][],
+  z0: number,
+  z1: number,
+  positions: number[],
+  indices: number[],
+) {
+  extrudePathPolygons(
+    loops.map((outer) => ({ outer, holes: [] })),
+    z0,
+    z1,
+    positions,
+    indices,
+  )
+}
+
+/** @deprecated Prefer triangulatePathPolygon. */
+export function triangulate(ring: Vec2[]): number[] {
+  return triangulatePathPolygon({ outer: ring, holes: [] }).indices
 }
