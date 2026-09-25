@@ -1583,10 +1583,10 @@ export default function App() {
                     }
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-                    Posterizes to solid regions, traces SVG outlines (smoothed
-                    paths with holes), then triangulates those into the 3MF —
-                    not pixel boxes. Cap is {maxColorsCap.toLocaleString()} with{' '}
-                    {mixLayers} mix layers (physical max{' '}
+                    Posterizes to solid regions (no dither speckles), then meshes
+                    on a finer grid so edges soften without overlapping colors.
+                    Cap is {maxColorsCap.toLocaleString()} with {mixLayers} mix
+                    layers (physical max{' '}
                     {mixPaletteSize(mixLayers).toLocaleString()} mixes). 0 =
                     full pixel/dither mode.
                   </p>
