@@ -37,6 +37,8 @@ export interface SheetBuildInput {
    * When false, use greedy voxel boxes (better for dithered pixel stacks).
    */
   vectorize?: boolean
+  /** SVG outline smoothing strength (0–3). Only used when vectorize is true. */
+  svgSmoothFactor?: number
 }
 
 /** Per-cell role on the expanded (image + outward frame) grid. */
@@ -226,6 +228,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
     borderWidthMm,
     borderRadiusMm,
     vectorize = false,
+    svgSmoothFactor = 1,
   } = input
 
   const totalLayers = mixLayers + backingLayers
@@ -288,6 +291,7 @@ export function buildSheetMeshes(input: SheetBuildInput): TriMesh[] {
       cellMm,
       layerH,
       buckets,
+      svgSmoothFactor,
     )
   } else {
     meshFromGreedyBoxes(
@@ -335,6 +339,7 @@ function meshFromSvgPaths(
   cellMm: number,
   layerH: number,
   buckets: BucketMap,
+  svgSmoothFactor: number,
 ) {
   const layerSize = outerWidth * outerHeight
   for (let z = 0; z < totalLayers; ) {
@@ -364,7 +369,13 @@ function meshFromSvgPaths(
       }
       if (!any) continue
 
-      const polys = maskToPathPolygons(mask, outerWidth, outerHeight, cellMm)
+      const polys = maskToPathPolygons(
+        mask,
+        outerWidth,
+        outerHeight,
+        cellMm,
+        svgSmoothFactor,
+      )
       if (polys.length === 0) {
         for (let y = 0; y < outerHeight; y++) {
           for (let x = 0; x < outerWidth; x++) {

@@ -241,14 +241,34 @@ function laplacianSmoothClosed(
   return pts
 }
 
-/** Collapse stairs, then Chaikin-smooth into curved SVG-like outlines. */
-export function smoothClosedContour(ring: Vec2[], cellMm: number): Vec2[] {
+/** Collapse stairs, then Chaikin-smooth into curved SVG-like outlines.
+ * `smoothFactor`: 0 = keep near-stair edges, 1 = default, up to 3 = heavy.
+ */
+export function smoothClosedContour(
+  ring: Vec2[],
+  cellMm: number,
+  smoothFactor: number = 1,
+): Vec2[] {
   let pts = openRing(ring)
   if (pts.length < 3) return pts
-  pts = simplifyClosed(pts, cellMm * 0.45)
-  for (let i = 0; i < 3; i++) pts = chaikinClosed(pts)
-  pts = laplacianSmoothClosed(pts, 2, 0.35)
-  pts = simplifyClosed(pts, cellMm * 0.18)
+
+  const f = Math.max(0, Math.min(3, smoothFactor))
+  if (f <= 0.001) {
+    // Light simplify only — preserves pixel stairs for tuning comparisons.
+    const kept = simplifyClosed(pts, cellMm * 0.25)
+    return kept.length >= 3 ? kept : pts
+  }
+
+  const preEps = cellMm * (0.25 + 0.2 * f)
+  const postEps = cellMm * (0.06 + 0.12 * f)
+  const chaikinPasses = Math.max(1, Math.round(f * 3))
+  const lapPasses = Math.max(0, Math.round(f * 2))
+  const lapLambda = Math.min(0.55, 0.18 + 0.14 * f)
+
+  pts = simplifyClosed(pts, preEps)
+  for (let i = 0; i < chaikinPasses; i++) pts = chaikinClosed(pts)
+  if (lapPasses > 0) pts = laplacianSmoothClosed(pts, lapPasses, lapLambda)
+  pts = simplifyClosed(pts, postEps)
   return pts.length >= 3 ? pts : openRing(ring)
 }
 
@@ -260,10 +280,11 @@ export function maskToPathPolygons(
   width: number,
   height: number,
   cellMm: number,
+  smoothFactor: number = 1,
 ): PathPolygon[] {
   const raw = extractRawLoops(mask, width, height, cellMm)
   const rings: PathRing[] = raw
-    .map((loop) => smoothClosedContour(loop, cellMm))
+    .map((loop) => smoothClosedContour(loop, cellMm, smoothFactor))
     .filter((p) => p.length >= 3)
     .map((points) => ({ points, area: signedArea(points) }))
 
@@ -447,8 +468,11 @@ export function extractContours(
   width: number,
   height: number,
   cellMm: number,
+  smoothFactor: number = 1,
 ): Vec2[][] {
-  return maskToPathPolygons(mask, width, height, cellMm).map((p) => p.outer)
+  return maskToPathPolygons(mask, width, height, cellMm, smoothFactor).map(
+    (p) => p.outer,
+  )
 }
 
 /** @deprecated Prefer extrudePathPolygons. */

@@ -63,10 +63,12 @@ import {
   MAX_COLOR_PIECE_MM,
   MAX_MAX_COLORS,
   MAX_MIX_LAYERS,
+  MAX_SVG_SMOOTH,
   MIN_BACKING_LAYERS,
   MIN_COLOR_PIECE_MM,
   MIN_MAX_COLORS,
   MIN_MIX_LAYERS,
+  MIN_SVG_SMOOTH,
   profileCardToJson,
   profileFileName,
   readProfileFile,
@@ -111,6 +113,7 @@ export default function App() {
   const [backingLayers, setBackingLayers] = useState(boot.backingLayers)
   const [minColorPieceMm, setMinColorPieceMm] = useState(boot.minColorPieceMm)
   const [maxColors, setMaxColors] = useState(boot.maxColors)
+  const [svgSmoothFactor, setSvgSmoothFactor] = useState(boot.svgSmoothFactor)
   const [borderWidthMm, setBorderWidthMm] = useState(boot.borderWidthMm)
   const [borderRadiusMm, setBorderRadiusMm] = useState(boot.borderRadiusMm)
   const [settingsNote, setSettingsNote] = useState<string | null>(() => {
@@ -542,6 +545,7 @@ export default function App() {
         borderWidthMm,
         borderRadiusMm,
         vectorize: maxColors > 0,
+        svgSmoothFactor,
       })
       setMeshes(built)
     } catch (e) {
@@ -559,6 +563,7 @@ export default function App() {
     borderWidthMm,
     borderRadiusMm,
     maxColors,
+    svgSmoothFactor,
   ])
 
   const onDrop = useCallback(
@@ -595,6 +600,7 @@ export default function App() {
       borderRadiusMm,
       minColorPieceMm,
       maxColors,
+      svgSmoothFactor,
     }),
     [
       filaments,
@@ -607,6 +613,7 @@ export default function App() {
       borderRadiusMm,
       minColorPieceMm,
       maxColors,
+      svgSmoothFactor,
     ],
   )
 
@@ -621,6 +628,7 @@ export default function App() {
     setBorderRadiusMm(s.borderRadiusMm)
     setMinColorPieceMm(s.minColorPieceMm)
     setMaxColors(s.maxColors)
+    setSvgSmoothFactor(s.svgSmoothFactor)
     setStale(true)
   }, [])
 
@@ -692,6 +700,7 @@ export default function App() {
       borderRadiusMm,
       minColorPieceMm,
       maxColors,
+      svgSmoothFactor,
     }
     applySettings(nextSettings)
     setFilaments(nextSettings.filaments)
@@ -1580,6 +1589,30 @@ export default function App() {
                     {mixLayers} mix layers (physical max{' '}
                     {mixPaletteSize(mixLayers).toLocaleString()} mixes). 0 =
                     full pixel/dither mode.
+                  </p>
+                </div>
+                <div>
+                  <Label htmlFor="svgSmooth">SVG smooth factor</Label>
+                  <DeferredNumberInput
+                    id="svgSmooth"
+                    min={MIN_SVG_SMOOTH}
+                    max={MAX_SVG_SMOOTH}
+                    step={0.1}
+                    decimals={1}
+                    value={svgSmoothFactor}
+                    onCommit={(v) =>
+                      setSvgSmoothFactor(
+                        Math.min(
+                          MAX_SVG_SMOOTH,
+                          Math.max(MIN_SVG_SMOOTH, Math.round(v * 10) / 10),
+                        ),
+                      )
+                    }
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Rounds vectorize outlines: 0 = pixel stairs, 1 = default, 3
+                    = heavy. Used when Max colors &gt; 0; remeshes without
+                    re-solving.
                   </p>
                 </div>
                 <div>

@@ -38,6 +38,11 @@ export const MIN_COLOR_PIECE_MM = 0.2
 export const MAX_COLOR_PIECE_MM = 2
 export const DEFAULT_COLOR_PIECE_MM = MIN_PRINTABLE_FEATURE_MM
 
+/** SVG outline smoothing in vectorize mode (0 = stairs, 1 = default, 3 = heavy). */
+export const MIN_SVG_SMOOTH = 0
+export const MAX_SVG_SMOOTH = 3
+export const DEFAULT_SVG_SMOOTH = 1
+
 export {
   MIN_BACKING_LAYERS,
   MAX_BACKING_LAYERS,
@@ -79,6 +84,11 @@ export interface AppSettings {
    * Posterizes, merges solid shapes, and outline-meshes for sharper edges.
    */
   maxColors: number
+  /**
+   * How strongly SVG outlines are smoothed in vectorize mode.
+   * 0 keeps stair-step edges; 1 is the default curve; up to 3 is heavy round-off.
+   */
+  svgSmoothFactor: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -93,6 +103,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   borderRadiusMm: 2,
   minColorPieceMm: DEFAULT_COLOR_PIECE_MM,
   maxColors: DEFAULT_MAX_COLORS,
+  svgSmoothFactor: DEFAULT_SVG_SMOOTH,
 }
 
 
@@ -239,7 +250,7 @@ export interface SettingsProfileCard {
 
 /** Human-readable list of what a profile card stores. */
 export const PROFILE_CONTENTS_HINT =
-  'Filament colors & transmission, layer height, mix layers, back panel color/layers, frame, min color piece, max colors, and related print settings.'
+  'Filament colors & transmission, layer height, mix layers, back panel color/layers, frame, min color piece, max colors, SVG smooth, and related print settings.'
 
 function resolveMixLayers(parsed: Record<string, unknown>): number {
   if (parsed.mixLayers != null && Number.isFinite(Number(parsed.mixLayers))) {
@@ -344,6 +355,11 @@ export function parseAppSettings(raw: unknown): AppSettings {
       Math.round(Number(parsed.maxColors ?? DEFAULT_MAX_COLORS)),
       MIN_MAX_COLORS,
       MAX_MAX_COLORS,
+    ),
+    svgSmoothFactor: clamp(
+      Number(parsed.svgSmoothFactor ?? DEFAULT_SVG_SMOOTH),
+      MIN_SVG_SMOOTH,
+      MAX_SVG_SMOOTH,
     ),
   }
 }

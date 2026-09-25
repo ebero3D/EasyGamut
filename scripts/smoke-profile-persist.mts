@@ -51,6 +51,7 @@ const profile = {
     borderRadiusMm: 3,
     minColorPieceMm: 0.3,
     maxColors: 64,
+    svgSmoothFactor: 2.5,
   },
 }
 
@@ -90,6 +91,7 @@ const parsed = JSON.parse(stored) as {
     backingLayers?: number
     backingColor?: string
     maxColors?: number
+    svgSmoothFactor?: number
   }
 }
 console.log('stored name:', parsed.name, 'mixLayers:', parsed.settings.mixLayers)
@@ -103,6 +105,9 @@ if (parsed.settings.backingColor !== 'black') {
 }
 if (parsed.settings.maxColors !== 64) {
   throw new Error('maxColors not saved')
+}
+if (parsed.settings.svgSmoothFactor !== 2.5) {
+  throw new Error('svgSmoothFactor not saved')
 }
 
 await page.reload({ waitUntil: 'networkidle' })
