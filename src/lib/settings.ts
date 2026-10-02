@@ -43,6 +43,11 @@ export const MIN_SVG_SMOOTH = 0
 export const MAX_SVG_SMOOTH = 3
 export const DEFAULT_SVG_SMOOTH = 1
 
+/** Lift photo targets toward white before solve (0–40%). */
+export const MIN_PRINT_BRIGHTNESS = 0
+export const MAX_PRINT_BRIGHTNESS = 40
+export const DEFAULT_PRINT_BRIGHTNESS = 0
+
 export {
   MIN_BACKING_LAYERS,
   MAX_BACKING_LAYERS,
@@ -89,6 +94,11 @@ export interface AppSettings {
    * 0 keeps stair-step edges; 1 is the default curve; up to 3 is heavy round-off.
    */
   svgSmoothFactor: number
+  /**
+   * Lift solve targets toward white (0–40%). Use when prints look darker than
+   * Expected — common with a black back panel under room lighting.
+   */
+  printBrightness: number
 }
 
 export const DEFAULT_SETTINGS: AppSettings = {
@@ -104,6 +114,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   minColorPieceMm: DEFAULT_COLOR_PIECE_MM,
   maxColors: DEFAULT_MAX_COLORS,
   svgSmoothFactor: DEFAULT_SVG_SMOOTH,
+  printBrightness: DEFAULT_PRINT_BRIGHTNESS,
 }
 
 
@@ -250,7 +261,7 @@ export interface SettingsProfileCard {
 
 /** Human-readable list of what a profile card stores. */
 export const PROFILE_CONTENTS_HINT =
-  'Filament colors & transmission, layer height, mix layers, back panel color/layers, frame, min color piece, max colors, SVG smooth, and related print settings.'
+  'Filament colors & transmission, layer height, mix layers, back panel, frame, min color piece, max colors, edge smooth, print brightness, and related print settings.'
 
 function resolveMixLayers(parsed: Record<string, unknown>): number {
   if (parsed.mixLayers != null && Number.isFinite(Number(parsed.mixLayers))) {
@@ -360,6 +371,11 @@ export function parseAppSettings(raw: unknown): AppSettings {
       Number(parsed.svgSmoothFactor ?? DEFAULT_SVG_SMOOTH),
       MIN_SVG_SMOOTH,
       MAX_SVG_SMOOTH,
+    ),
+    printBrightness: clamp(
+      Math.round(Number(parsed.printBrightness ?? DEFAULT_PRINT_BRIGHTNESS)),
+      MIN_PRINT_BRIGHTNESS,
+      MAX_PRINT_BRIGHTNESS,
     ),
   }
 }

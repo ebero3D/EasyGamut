@@ -53,7 +53,9 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 - Default **layer height** 0.12 mm (total thickness = layers × height)
 - One color cell per image pixel when the print can resolve it; physical pixel size = print size ÷ pixel count. Longest edge up to **400 mm**
 - **Smallest color piece** (default **0.3 mm**, adjustable 0.2–2 mm under Controls): floors how finely the photo is sampled and merges islands at or below that size into neighbors so the slicer is not flooded with single-cell dots
-- **Max colors / vectorize** (default **0** = pixel mode): posterizes to N colors, merges solid regions (no dither), then meshes on a **finer grid** with optional majority rounding (**Edge smooth factor** 0–3, default **1**) so stairs soften without overlapping filament volumes. (Independent SVG extrusions were removed — they caused slicer mesh errors and color bleed, e.g. white pupils.) Header shows how many mixes your mix-layer count can physically make (e.g. 5 → 126, 8 → 495).
+- **Max colors / vectorize** (default **0** = pixel mode): posterizes to N colors, merges solid regions (no dither), then meshes on a finer grid with optional edge smoothing so stairs soften without overlapping filament volumes.
+- **Print brightness** (default **0**): lifts photo targets toward white before solving (0–40%). Use when prints look darker than Expected — common with a **black back panel**, which is ignored in the Expected preview but absorbs a lot of light in the real print. Try 15–30, or switch the back panel to white.
+- **Filament transmission**: opaque black (low value) darkens more per layer; opaque white lightens more. Setting white to “clear” does **not** make the solver use more white.
 - Settings profiles download as `.chromasheet.json` cards. Uploading a profile sets its name from the **file name**. In the desktop/portable app, the last loaded profile is written into local app data and restored on the next launch (not browser storage alone).
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print

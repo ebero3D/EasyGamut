@@ -4,7 +4,7 @@ import {
   type FirstLayerSettings,
   closestFilament,
 } from './firstLayer'
-import { deltaE, predictStackColor, rgbToLab } from './forwardModel'
+import { deltaE, predictStackColor, rgbToLab, labToRgb } from './forwardModel'
 
 export interface SolveOptions {
   /** Number of CMYBW mix layers (any filament counts summing to this). */
@@ -27,6 +27,11 @@ export interface SolveOptions {
    * fine mixes instead of flat Voronoi blocks along gradients.
    */
   width?: number
+  /**
+   * Lift target colors toward white before matching (0–40). Compensates for
+   * prints that read darker than the Expected preview (esp. black back panel).
+   */
+  printBrightness?: number
   /**
    * Error-diffusion strength 0–1. Default 1 when `width` is set; 0 disables.
    */
@@ -160,6 +165,8 @@ function labHueDeg(a: number, b: number): number {
  *   counts don’t settle on C+M pinks that read as magenta blotches.
  * - Near-neutrals: prefer less CMY ink so whites don’t dither full CMY speckles.
  * - Mild hue + a* overshoot terms keep neighbors from swinging toward magenta.
+ * - Chromatic targets: prefer less black / more white when ΔE is close so
+ *   mixes stay vivid instead of muddy-dark.
  */
 function scoreEntry(
   targetLab: [number, number, number],
@@ -168,7 +175,7 @@ function scoreEntry(
 ): { d: number; score: number } {
   const d = labDist(entry.lab, targetLab)
   const [tL, tA, tB] = targetLab
-  const [, eA, eB] = entry.lab
+  const [eL, eA, eB] = entry.lab
   const chroma = Math.hypot(tA, tB)
   const th = labHueDeg(tA, tB)
   const eh = labHueDeg(eA, eB)
@@ -193,8 +200,25 @@ function scoreEntry(
   // Hue term weak near neutral (hue is unstable).
   const huePen = chroma < 6 ? 0 : dh * 0.28
 
-  const score = d + huePen + aOver * 0.22 + cyanPen + myPen + neutPen
-  void tL
+  // Prefer brighter / less-black stacks for colorful targets (close ΔE).
+  // Black is a strong muddying force in translucent CMY prints — penalize it
+  // enough that a slightly worse ΔE vivid stack still wins.
+  const blackPen =
+    chroma > 10 ? c.black * 2.2 : chroma > 6 ? c.black * 1.0 : c.black * 0.15
+  const whiteBonus = chroma > 8 ? -c.white * 0.12 : 0
+  // Soft preference for matching or exceeding target lightness.
+  const darkPen = eL < tL - 3 ? (tL - eL) * 0.18 : 0
+
+  const score =
+    d +
+    huePen +
+    aOver * 0.22 +
+    cyanPen +
+    myPen +
+    neutPen +
+    blackPen +
+    whiteBonus +
+    darkPen
   return { d, score }
 }
 
@@ -272,6 +296,20 @@ function clampLabChannel(n: number): number {
   return Math.min(80, Math.max(-80, n))
 }
 
+/** Lift target lightness in Lab (keeps chroma/hue). `amount` is 0–1. */
+export function boostTargetRgb(rgb: Rgb, amount: number): Rgb {
+  const a = Math.min(1, Math.max(0, amount))
+  if (a <= 0) return rgb
+  const [L, aCh, bCh] = rgbToLab(rgb)
+  const L2 = Math.min(100, L + (100 - L) * a)
+  return labToRgb(L2, aCh, bCh)
+}
+
+function brightnessAmount(opts: SolveOptions): number {
+  const pct = opts.printBrightness ?? 0
+  return Math.min(0.4, Math.max(0, pct / 100))
+}
+
 function entryToResult(
   target: Rgb,
   entry: PaletteEntry,
@@ -295,7 +333,8 @@ function entryToResult(
 export function solveCell(target: Rgb, opts: SolveOptions): CellSolveResult {
   const layers = opts.mixLayers
   const palette = buildPalette(layers, opts.filaments)
-  const { best } = findBestTwo(rgbToLab(target), palette, layers)
+  const boosted = boostTargetRgb(target, brightnessAmount(opts))
+  const { best } = findBestTwo(rgbToLab(boosted), palette, layers)
   return entryToResult(target, best, opts.filaments, opts.firstLayer)
 }
 
@@ -323,12 +362,13 @@ export function solveGrid(
       : canDither
         ? 1
         : 0
+  const lift = brightnessAmount(opts)
 
   if (!canDither || strength <= 0) {
     const cache = new Map<number, CellSolveResult>()
     for (let i = 0; i < total; i++) {
       const target = pixels[i]
-      const key = colorKey(target)
+      const key = colorKey(target) ^ (Math.round(lift * 1000) << 24)
       const hit = cache.get(key)
       if (hit) {
         out[i] = {
@@ -338,7 +378,8 @@ export function solveGrid(
           error: hit.error,
         }
       } else {
-        const { best } = findBestTwo(rgbToLab(target), palette, layers)
+        const boosted = boostTargetRgb(target, lift)
+        const { best } = findBestTwo(rgbToLab(boosted), palette, layers)
         const result = entryToResult(
           target,
           best,
@@ -363,7 +404,8 @@ export function solveGrid(
     for (let x = 0; x < width; x++) {
       const i = y * width + x
       const target = pixels[i]
-      const [tL, tA, tB] = rgbToLab(target)
+      const boosted = boostTargetRgb(target, lift)
+      const [tL, tA, tB] = rgbToLab(boosted)
       const adjLab: [number, number, number] = [
         tL + errL[i] * strength,
         tA + errA[i] * strength,

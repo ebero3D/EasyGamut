@@ -22,6 +22,8 @@ export interface WorkerRequest {
   minColorPieceMm?: number
   /** Cap unique colors / enable vector region mode; 0 = pixel mode. */
   maxColors?: number
+  /** Lift solve targets toward white (0–40). */
+  printBrightness?: number
   firstLayer: FirstLayerSettings
   filaments: Record<FilamentId, FilamentProfile>
 }
@@ -84,6 +86,7 @@ self.onmessage = (ev: MessageEvent<WorkerRequest>) => {
         filaments: msg.filaments,
         width: msg.width,
         ditherStrength,
+        printBrightness: msg.printBrightness ?? 0,
       },
       (done, total) => {
         const progress: WorkerProgress = { type: 'progress', done, total }

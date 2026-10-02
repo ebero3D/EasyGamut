@@ -68,6 +68,8 @@ import {
   MIN_COLOR_PIECE_MM,
   MIN_MAX_COLORS,
   MIN_MIX_LAYERS,
+  MIN_PRINT_BRIGHTNESS,
+  MAX_PRINT_BRIGHTNESS,
   MIN_SVG_SMOOTH,
   profileCardToJson,
   profileFileName,
@@ -114,6 +116,7 @@ export default function App() {
   const [minColorPieceMm, setMinColorPieceMm] = useState(boot.minColorPieceMm)
   const [maxColors, setMaxColors] = useState(boot.maxColors)
   const [svgSmoothFactor, setSvgSmoothFactor] = useState(boot.svgSmoothFactor)
+  const [printBrightness, setPrintBrightness] = useState(boot.printBrightness)
   const [borderWidthMm, setBorderWidthMm] = useState(boot.borderWidthMm)
   const [borderRadiusMm, setBorderRadiusMm] = useState(boot.borderRadiusMm)
   const [settingsNote, setSettingsNote] = useState<string | null>(() => {
@@ -273,6 +276,7 @@ export default function App() {
     minColorPieceMm,
     maxColors,
     filaments,
+    printBrightness,
   ])
 
   const runCalculate = useCallback(
@@ -347,6 +351,7 @@ export default function App() {
           backingLayers,
           minColorPieceMm,
           maxColors,
+          printBrightness,
           firstLayer,
           filaments,
         }
@@ -361,6 +366,7 @@ export default function App() {
       backingLayers,
       minColorPieceMm,
       maxColors,
+      printBrightness,
       firstLayer,
       filaments,
     ],
@@ -601,6 +607,7 @@ export default function App() {
       minColorPieceMm,
       maxColors,
       svgSmoothFactor,
+      printBrightness,
     }),
     [
       filaments,
@@ -614,6 +621,7 @@ export default function App() {
       minColorPieceMm,
       maxColors,
       svgSmoothFactor,
+      printBrightness,
     ],
   )
 
@@ -629,6 +637,7 @@ export default function App() {
     setMinColorPieceMm(s.minColorPieceMm)
     setMaxColors(s.maxColors)
     setSvgSmoothFactor(s.svgSmoothFactor)
+    setPrintBrightness(s.printBrightness)
     setStale(true)
   }, [])
 
@@ -701,6 +710,7 @@ export default function App() {
       minColorPieceMm,
       maxColors,
       svgSmoothFactor,
+      printBrightness,
     }
     applySettings(nextSettings)
     setFilaments(nextSettings.filaments)
@@ -1539,7 +1549,8 @@ export default function App() {
                   </div>
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
                     Opaque back of the print (Layer slide / 3MF). Hidden in
-                    Expected output.
+                    Expected output. Black backs look much darker in real light —
+                    raise Print brightness or try a white back if prints feel muddy.
                   </p>
                 </div>
                 <div>
@@ -1562,6 +1573,30 @@ export default function App() {
                   />
                   <p className="mt-1 text-[10px] text-[var(--color-fog)]">
                     Exact number of {backLabel} layers on top of the color mix.
+                  </p>
+                </div>
+                <div>
+                  <Label htmlFor="printBrightness">Print brightness %</Label>
+                  <DeferredNumberInput
+                    id="printBrightness"
+                    min={MIN_PRINT_BRIGHTNESS}
+                    max={MAX_PRINT_BRIGHTNESS}
+                    step={1}
+                    decimals={0}
+                    value={printBrightness}
+                    onCommit={(v) =>
+                      setPrintBrightness(
+                        Math.min(
+                          MAX_PRINT_BRIGHTNESS,
+                          Math.max(MIN_PRINT_BRIGHTNESS, Math.round(v)),
+                        ),
+                      )
+                    }
+                  />
+                  <p className="mt-1 text-[10px] text-[var(--color-fog)]">
+                    Raises target lightness before solving (keeps hue). Try
+                    15–30 if prints look darker than Expected — a black back
+                    panel absorbs a lot of light. 0 = match the photo.
                   </p>
                 </div>
                 <div>

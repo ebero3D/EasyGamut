@@ -68,7 +68,9 @@ export function FilamentColorEditor({
           onValueChange={(v) => onUpdate(editingId, { transmission: v })}
         />
         <p className="mt-1 text-[10px] text-[var(--color-fog)]">
-          0.01 = nearly opaque · 0.99 = nearly clear
+          0.01 = nearly opaque · 0.99 = nearly clear. Opaque black darkens
+          stronger per layer; opaque white lightens stronger. Clear white does
+          not make the solver use more white — raise Print brightness instead.
         </p>
       </div>
     </div>

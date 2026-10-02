@@ -45,6 +45,24 @@ export function deltaE(a: Rgb, b: Rgb): number {
   return Math.hypot(L1 - L2, a1 - a2, b1 - b2)
 }
 
+/** Inverse of rgbToLab (D65). */
+export function labToRgb(L: number, a: number, b: number): Rgb {
+  const fy = (L + 16) / 116
+  const fx = a / 500 + fy
+  const fz = fy - b / 200
+  const fInv = (t: number) => {
+    const t3 = t * t * t
+    return t3 > 0.008856 ? t3 : (t - 16 / 116) / 7.787
+  }
+  let x = fInv(fx) * 0.95047
+  let y = fInv(fy)
+  let z = fInv(fz) * 1.08883
+  const r = x * 3.2404542 + y * -1.5371385 + z * -0.4985314
+  const g = x * -0.969266 + y * 1.8760108 + z * 0.041556
+  const bl = x * 0.0556434 + y * -0.2040259 + z * 1.0572252
+  return linearToRgb([r, g, bl])
+}
+
 export interface PredictOptions {
   /**
    * Kept for callers. The visualizer mix is the pigment blend itself;
@@ -115,6 +133,9 @@ export function predictStackColor(
   }
 
   const whiteRgb = filaments.white?.rgb ?? { r: 255, g: 255, b: 250 }
+  const whiteT = clamp01(filaments.white?.transmission ?? 0.55, 0.02, 0.98)
+  /** Opaque white scatters/lightens more; clear white contributes less per layer. */
+  const whiteScatter = Math.max(0.12, 1 - whiteT)
   const pigmentCount = cCount + mCount + yCount + kCount
   const pigmentIds = new Set<FilamentId>()
   if (cCount) pigmentIds.add('cyan')
@@ -127,18 +148,21 @@ export function predictStackColor(
     return { r: whiteRgb.r, g: whiteRgb.g, b: whiteRgb.b }
   }
 
-  const whiteFraction = wCount === 0 ? 0 : Math.pow(wCount / n, 0.9)
-
-  // Single pigment (+ optional white): transmittance toward white filament.
+  // Single pigment (+ optional white): mix by optical weights so transmission
+  // knobs matter — opaque black darkens stronger; opaque white lightens stronger.
   if (pigmentIds.size === 1) {
     const onlyId = [...pigmentIds][0]
     const only = filaments[onlyId].rgb
-    const pigmentFrac = pigmentCount / n
-    const mix = Math.pow(1 - pigmentFrac, 0.9)
+    const pT = clamp01(filaments[onlyId].transmission, 0.02, 0.98)
+    const pAbsorb = Math.max(0.2, 1 - pT)
+    const pW = pigmentCount * pAbsorb
+    const wW = wCount * whiteScatter
+    const whiteMix =
+      wW <= 0 ? 0 : Math.pow(wW / (pW + wW), 0.9)
     return {
-      r: roundChannel(only.r * (1 - mix) + whiteRgb.r * mix),
-      g: roundChannel(only.g * (1 - mix) + whiteRgb.g * mix),
-      b: roundChannel(only.b * (1 - mix) + whiteRgb.b * mix),
+      r: roundChannel(only.r * (1 - whiteMix) + whiteRgb.r * whiteMix),
+      g: roundChannel(only.g * (1 - whiteMix) + whiteRgb.g * whiteMix),
+      b: roundChannel(only.b * (1 - whiteMix) + whiteRgb.b * whiteMix),
     }
   }
 
@@ -188,7 +212,14 @@ export function predictStackColor(
     b = clamp01(b, 0, 1)
   }
 
-  if (whiteFraction > 0) {
+  // White lightening: count fraction scaled so default white transmission
+  // (~0.55) matches prior strength; more opaque white lightens more, clear less.
+  if (wCount > 0) {
+    const countFrac = Math.pow(wCount / n, 0.9)
+    const whiteFraction = Math.min(
+      0.98,
+      countFrac * (whiteScatter / 0.45),
+    )
     const wr = whiteRgb.r / 255
     const wg = whiteRgb.g / 255
     const wb = whiteRgb.b / 255
