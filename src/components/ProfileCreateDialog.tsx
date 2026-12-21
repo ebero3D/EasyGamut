@@ -8,6 +8,7 @@ import {
   type FilamentId,
   type FilamentProfile,
 } from '@/lib/color/filaments'
+import { isDesktopApp } from '@/lib/settings'
 
 type Step = 'edit' | 'name'
 
@@ -98,7 +99,9 @@ export function ProfileCreateDialog({
             <p className="mt-0.5 text-xs text-[var(--color-fog)]">
               {step === 'edit'
                 ? 'Match your filament colors, then continue'
-                : 'Saved locally and restored on next launch'}
+                : isDesktopApp()
+                  ? 'Saved locally and restored on next launch'
+                  : 'Saved in this browser and restored on your next visit'}
             </p>
           </div>
           <button

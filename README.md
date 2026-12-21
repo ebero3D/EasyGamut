@@ -2,38 +2,22 @@
 
 Turn a photo into a **translucent CMYBW** (cyan, magenta, yellow, black, white) filament stack for multi-color 3D printing. Preview the expected mix or slide through each layer, then download a **color-named 3MF** for Bambu Studio, Orca Slicer, or PrusaSlicer.
 
-Images are processed **on your computer** — they are not uploaded to a server.
+**Use it free in your browser:** [https://ebero3d.github.io/EasyGamut/](https://ebero3d.github.io/EasyGamut/)
+
+Images are processed **100% in your browser on your device** — they are never uploaded to a server.
 
 ---
 
-## For most people (easiest)
+## Quick start (Web — free, no install)
 
-### Desktop app (recommended)
+1. Open [https://ebero3d.github.io/EasyGamut/](https://ebero3d.github.io/EasyGamut/).
+2. Create or load a filament profile, then upload a photo (or load the calibration wheel).
+3. Adjust size / settings, press **Calculate**, then **Download 3MF**.
+4. Open that file in **Bambu Studio**, **Orca Slicer**, or **PrusaSlicer**.
 
-Download the build for your computer and double-click it. EasyGamut opens in its **own app window** (no browser tabs or address bar).
+### Optional desktop & offline builds
 
-Current release: **v0.1.12** — Windows, Mac, and Linux desktop builds share this same version number.
-
-| System | File |
-|--------|------|
-| Windows | `EasyGamut-0.1.12-windows-portable.exe` |
-| Mac | `EasyGamut-0.1.12-mac.zip` → open `EasyGamut.app` |
-| Linux | `EasyGamut-0.1.12-linux.AppImage` |
-
-1. Upload a photo (or use the calibration wheel).
-2. Adjust size / settings, press **Calculate**, then **Download 3MF**.
-3. Open that file in **Bambu Studio**, **Orca Slicer**, or **PrusaSlicer**.
-
-See **INSTALL.txt** for SmartScreen / first-open tips.
-
-### Browser offline zip (optional fallback)
-
-If you prefer a zip that opens in Chrome/Edge/Safari:
-
-1. Unzip **EasyGamut-Offline.zip**.
-2. **Windows:** double-click `Start-Windows.bat`  
-   **Mac:** double-click `Start-Mac.command`
-3. Your browser opens http://127.0.0.1:4521/ — leave the starter window open while you use it.
+If you prefer a standalone window without browser tabs, you can build or download the optional desktop wrapper (`npm run package:win`, `npm run package:mac`, `npm run package:linux`) or offline zip (`npm run package`). See **INSTALL.txt** for SmartScreen / first-open tips.
 
 ### If colors did not assign automatically in your slicer
 
@@ -41,6 +25,12 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 
 1. In the slicer object list, click **White** → set filament to your white spool.
 2. Repeat for Black, Yellow, Magenta, and Cyan (at most five times).
+
+---
+
+## Support EasyGamut
+
+EasyGamut is free to use. Once your Buy Me a Coffee page is live, paste its URL into `BUY_ME_A_COFFEE_URL` in [`src/lib/links.ts`](src/lib/links.ts) and push to `main` — the **Buy me a coffee** button in the header and footer turns on automatically.
 
 ---
 
@@ -56,7 +46,7 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 - **Max colors / vectorize** (default **0** = pixel mode): posterizes to N colors, merges solid regions (no dither), then meshes on a finer grid with optional edge smoothing so stairs soften without overlapping filament volumes.
 - **Print brightness** (default **0**): lifts photo targets toward white before solving (0–40%). Use when prints look darker than Expected — common with a **black back panel**, which is ignored in the Expected preview but absorbs a lot of light in the real print. Try 15–30, or switch the back panel to white.
 - **Filament transmission**: opaque black (low value) darkens more per layer; opaque white lightens more. Setting white to “clear” does **not** make the solver use more white.
-- Settings profiles download as `.easygamut.json` cards. Uploading a profile sets its name from the **file name**. In the desktop/portable app, the last loaded profile is written into local app data and restored on the next launch (not browser storage alone).
+- Settings profiles download as `.easygamut.json` cards. Uploading a profile sets its name from the **file name** and remembers it in your browser (or local app data in the desktop build).
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print
 
@@ -67,17 +57,19 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 ```bash
 npm install
 npm run dev          # Vite at http://127.0.0.1:4521
-npm run app          # Build UI + open the desktop app window
+npm run build        # outputs dist/ (deployed by GitHub Pages)
+npm run preview      # preview built dist/ locally
 ```
 
+Optional desktop / offline packaging:
+
 ```bash
-npm run build              # outputs dist/
+npm run app                # Build UI + open the Electron desktop window
 npm run package            # browser offline zips → release/
 npm run package:desktop    # Electron app for this OS → release/
 npm run package:win        # Windows portable .exe
 npm run package:mac        # Mac .app zip (run on macOS)
 npm run package:linux      # Linux AppImage
-npm run package:all        # offline zips + desktop build
 ```
 
-Stack: Vite, React, TypeScript, Tailwind, Electron. Color solving runs in a Web Worker. Preview is 2D (expected mix or per-layer slide).
+Stack: Vite, React, TypeScript, Tailwind, Web Workers (optional Electron wrapper). Color solving and 3MF export run entirely in the browser via Web Workers.

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
   Calculator,
+  Coffee,
   Download,
   FilePlus,
   ImagePlus,
@@ -10,6 +11,7 @@ import {
   X,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { SupportButton } from '@/components/SupportButton'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
@@ -57,6 +59,7 @@ import {
   buildProfileCard,
   clearSettings,
   DEFAULT_SETTINGS,
+  isDesktopApp,
   loadSettings,
   loadStoredProfile,
   MAX_BACKING_LAYERS,
@@ -78,6 +81,7 @@ import {
   saveStoredProfile,
   type AppSettings,
 } from '@/lib/settings'
+import { BUY_ME_A_COFFEE_URL, GITHUB_REPO_URL } from '@/lib/links'
 
 type Status = 'idle' | 'loading' | 'solving' | 'ready' | 'error'
 type RightPanel = 'controls' | 'profile'
@@ -399,7 +403,10 @@ export default function App() {
   }, [])
 
   const loadCalibrationWheel = useCallback(async () => {
-    const res = await fetch('/calibration-wheel.webp')
+    const res = await fetch(`${import.meta.env.BASE_URL}calibration-wheel.webp`)
+    if (!res.ok) {
+      throw new Error('Could not load calibration wheel.')
+    }
     const blob = await res.blob()
     const file = new File([blob], 'calibration-wheel.webp', {
       type: 'image/webp',
@@ -754,8 +761,9 @@ export default function App() {
 
   const onResetSettings = () => {
     if (calibrationMode) return
+    const where = isDesktopApp() ? 'this app' : 'this browser'
     const ok = window.confirm(
-      'Clear the loaded profile and restore stock defaults?\n\nThis removes the remembered profile from this app.',
+      `Clear the loaded profile and restore stock defaults?\n\nThis removes the remembered profile from ${where}.`,
     )
     if (!ok) return
     const d = structuredClone(DEFAULT_SETTINGS)
@@ -958,6 +966,7 @@ export default function App() {
                 Settings changed — recalculate
               </span>
             )}
+            <SupportButton />
           </div>
         </div>
 
@@ -1801,6 +1810,33 @@ export default function App() {
           )}
         </aside>
       </main>
+
+      <footer className="mt-6 border-t border-[var(--color-slate-line)]/80 px-5 py-4 text-xs text-[var(--color-fog)]">
+        <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
+          <p>Free to use · Photos are processed in your browser and never uploaded.</p>
+          <div className="flex flex-wrap items-center gap-4">
+            {BUY_ME_A_COFFEE_URL.trim() && (
+              <a
+                href={BUY_ME_A_COFFEE_URL.trim()}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-[var(--color-signal)] hover:underline"
+              >
+                <Coffee className="h-3.5 w-3.5" />
+                Buy me a coffee
+              </a>
+            )}
+            <a
+              href={GITHUB_REPO_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-[var(--color-mist)] hover:text-[var(--color-signal)] hover:underline"
+            >
+              GitHub
+            </a>
+          </div>
+        </div>
+      </footer>
 
       <ProfileCreateDialog
         open={creatingProfile}
