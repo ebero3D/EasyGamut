@@ -1,4 +1,8 @@
-import { SUGGESTION_EMAIL, SUGGESTION_ENDPOINT } from '@/lib/links'
+import {
+  SUGGESTION_EMAIL,
+  SUGGESTION_ENDPOINT,
+  WEB3FORMS_ACCESS_KEY,
+} from '@/lib/links'
 
 const HISTORY_KEY = 'easygamut.suggestions.sent'
 
@@ -123,6 +127,10 @@ export async function sendSuggestion(input: SuggestionInput): Promise<void> {
     recordSent(now)
     return
   }
+  const accessKey = WEB3FORMS_ACCESS_KEY.trim()
+  if (!accessKey) {
+    throw new Error('Online sending is not set up yet.')
+  }
   const email = input.email.trim()
   let res: Response
   try {
@@ -134,12 +142,13 @@ export async function sendSuggestion(input: SuggestionInput): Promise<void> {
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        _subject: SUGGESTION_SUBJECT,
-        _template: 'table',
-        _captcha: 'false',
+        access_key: accessKey,
+        subject: SUGGESTION_SUBJECT,
+        from_name: 'EasyGamut website',
         message: input.message.trim(),
-        ...(email ? { email, _replyto: email } : { email: '(not provided)' }),
+        ...(email ? { email, replyto: email } : {}),
         page: window.location.href,
+        botcheck: false,
       }),
     })
   } catch {

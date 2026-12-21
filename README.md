@@ -32,7 +32,7 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 
 EasyGamut is free to use. If it helps you, you can [buy me a coffee](https://buymeacoffee.com/ebero).
 
-Have an idea or found a bug? Use **Suggest a feature** in the app header or footer. Suggestions are delivered by [FormSubmit](https://formsubmit.co/) with spam filtering (hidden honeypot field, minimum time on the form, and a per-browser cooldown of one per 10 minutes and three per day).
+Have an idea or found a bug? Use **Suggest a feature** in the app header or footer. Suggestions are delivered by [Web3Forms](https://web3forms.com/) (access key in `src/lib/links.ts`) with spam filtering (hidden honeypot field, minimum time on the form, and a per-browser cooldown of one per 10 minutes and three per day).
 
 ---
 

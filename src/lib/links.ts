@@ -13,11 +13,11 @@ export const LIVE_SITE_URL = 'https://ebero3d.github.io/EasyGamut/'
 /** Address suggestions go to (also used for the mailto: fallback). */
 export const SUGGESTION_EMAIL = 'easygamut@gmail.com'
 
+export const SUGGESTION_ENDPOINT = 'https://api.web3forms.com/submit'
+
 /**
- * FormSubmit endpoint for the suggestion form. The first submission sends a
- * one-time activation email to this address; nothing is delivered until it is
- * confirmed. FormSubmit then offers a random alias that can replace the
- * address here so it is not visible in the page source.
+ * Web3Forms access key (from web3forms.com, tied to SUGGESTION_EMAIL). It is
+ * designed to be public. While empty, the suggestion form skips the web
+ * service and offers the Gmail / copy fallback right away.
  */
-export const SUGGESTION_ENDPOINT =
-  'https://formsubmit.co/ajax/easygamut@gmail.com'
+export const WEB3FORMS_ACCESS_KEY = ''
