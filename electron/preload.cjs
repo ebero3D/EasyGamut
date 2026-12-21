@@ -5,7 +5,7 @@
  */
 const { contextBridge, ipcRenderer } = require('electron')
 
-contextBridge.exposeInMainWorld('chromasheetDesktop', {
+contextBridge.exposeInMainWorld('easygamutDesktop', {
   isDesktop: true,
   /** Sync read of last-loaded profile JSON (or null). */
   loadProfileSync: () => ipcRenderer.sendSync('profile:load-sync'),

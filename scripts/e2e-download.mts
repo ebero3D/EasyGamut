@@ -50,7 +50,7 @@ async function main() {
       if (!/Preparing/i.test(text)) break
     }
     const download = await downloadPromise
-    const out = '/opt/cursor/artifacts/chromasheet-sample.3mf'
+    const out = '/opt/cursor/artifacts/easygamut-sample.3mf'
     await download.saveAs(out)
     console.log('saved', out, download.suggestedFilename())
   } catch (e) {

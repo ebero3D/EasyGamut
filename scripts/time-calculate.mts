@@ -6,7 +6,7 @@ import { chromium } from 'playwright'
 import { copyFileSync, mkdirSync } from 'fs'
 
 const ART = '/opt/cursor/artifacts'
-const IMG = '/tmp/chromasheet-large-test.png'
+const IMG = '/tmp/easygamut-large-test.png'
 mkdirSync(ART, { recursive: true })
 
 const browser = await chromium.launch({ headless: true })
@@ -45,7 +45,7 @@ const elapsed = Date.now() - t0
 console.log(`CALCULATE_MS=${elapsed}`)
 
 await page.screenshot({ path: `${ART}/calc_speed_after_solve.png`, fullPage: true })
-copyFileSync(IMG, `${ART}/chromasheet-large-test.png`)
+copyFileSync(IMG, `${ART}/easygamut-large-test.png`)
 
 await browser.close()
 if (elapsed > 8000) {

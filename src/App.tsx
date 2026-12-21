@@ -744,7 +744,7 @@ export default function App() {
     }
     const name = profileName.trim()
       ? `${profileName.trim()} (calibrated)`
-      : 'ChromaSheet calibrated'
+      : 'EasyGamut calibrated'
     downloadProfileCard(settings, name)
     setFilaments(settings.filaments)
     setProfileName(name)
@@ -859,7 +859,7 @@ export default function App() {
       })
       worker.terminate()
       const blob = new Blob([buffer], { type: 'model/3mf' })
-      const base = (fileName ?? 'chromasheet').replace(/\.[^.]+$/, '')
+      const base = (fileName ?? 'easygamut').replace(/\.[^.]+$/, '')
       downloadBlob(blob, `${base}-cmybw.3mf`)
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Export failed.')
@@ -909,7 +909,7 @@ export default function App() {
         <div className="relative mx-auto flex max-w-[1600px] flex-col gap-2 px-5 py-4 md:flex-row md:items-end md:justify-between">
           <div>
             <p className="font-display text-3xl font-extrabold tracking-tight text-white md:text-4xl">
-              ChromaSheet
+              EasyGamut
             </p>
             <p className="mt-1 max-w-xl text-xs text-[var(--color-fog)] md:text-sm">
               Turn a photo into a translucent CMYBW filament stack — preview the
@@ -1015,7 +1015,7 @@ export default function App() {
             <input
               ref={profileInputRef}
               type="file"
-              accept=".json,.chromasheet.json,application/json"
+              accept=".json,.easygamut.json,.chromasheet.json,application/json"
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0]

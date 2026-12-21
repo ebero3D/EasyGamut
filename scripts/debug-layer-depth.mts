@@ -123,7 +123,7 @@ function loadPng(path: string) {
   return { w: png.width, h: png.height, pixels }
 }
 
-const src = loadPng('/tmp/chromasheet-atlas-source.png')
+const src = loadPng('/tmp/easygamut-atlas-source.png')
 const nw = 256
 const nh = 160
 const small: Rgb[] = []

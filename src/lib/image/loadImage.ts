@@ -77,15 +77,15 @@ export const MAX_GRID_CELLS = 1_000_000
 /** @deprecated Use MAX_GRID_CELLS — kept so older UI strings compile during edit. */
 export const MAX_NATIVE_CELLS = MAX_GRID_CELLS
 
-type ImageWithBlob = HTMLImageElement & { __chromasheetObjectUrl?: string }
+type ImageWithBlob = HTMLImageElement & { __easygamutObjectUrl?: string }
 
 /** Revoke a previous upload's object URL when replacing the image. */
 export function releaseImageFile(img: HTMLImageElement | null | undefined) {
   if (!img) return
-  const url = (img as ImageWithBlob).__chromasheetObjectUrl
+  const url = (img as ImageWithBlob).__easygamutObjectUrl
   if (url) {
     URL.revokeObjectURL(url)
-    delete (img as ImageWithBlob).__chromasheetObjectUrl
+    delete (img as ImageWithBlob).__easygamutObjectUrl
   }
 }
 
@@ -117,7 +117,7 @@ export async function loadImageFile(file: File): Promise<HTMLImageElement> {
   const url = URL.createObjectURL(file)
   const img = new Image() as ImageWithBlob
   img.decoding = 'async'
-  img.__chromasheetObjectUrl = url
+  img.__easygamutObjectUrl = url
   img.src = url
   try {
     await img.decode()

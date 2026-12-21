@@ -1,5 +1,5 @@
 /**
- * ChromaSheet desktop shell.
+ * EasyGamut desktop shell.
  * Serves the built UI on a loopback port and opens it in an app window
  * (no browser chrome / tabs / address bar).
  */
@@ -22,17 +22,38 @@ const __dirname = fileURLToPath(new URL('.', import.meta.url))
 const DESKTOP_PORT = 14521
 
 /** Last-loaded settings profile — lives in Electron userData. */
-const PROFILE_FILE = 'last-profile.chromasheet.json'
+const PROFILE_FILE = 'last-profile.easygamut.json'
+const LEGACY_PROFILE_FILE = 'last-profile.chromasheet.json'
 
 function profilePath() {
   return join(app.getPath('userData'), PROFILE_FILE)
 }
 
+function legacyProfileCandidates() {
+  const paths = [join(app.getPath('userData'), LEGACY_PROFILE_FILE)]
+  try {
+    const appData = app.getPath('appData')
+    for (const folder of ['EasyGamut', 'easygamut', 'ChromaSheet', 'chromasheet']) {
+      paths.push(join(appData, folder, PROFILE_FILE))
+      paths.push(join(appData, folder, LEGACY_PROFILE_FILE))
+    }
+  } catch {
+    /* appData is unavailable before ready in some hosts */
+  }
+  return paths
+}
+
 function readProfileFile() {
   try {
-    const p = profilePath()
-    if (!existsSync(p)) return null
-    return readFileSync(p, 'utf8')
+    const current = profilePath()
+    if (existsSync(current)) return readFileSync(current, 'utf8')
+    for (const candidate of legacyProfileCandidates()) {
+      if (candidate === current || !existsSync(candidate)) continue
+      const json = readFileSync(candidate, 'utf8')
+      writeProfileFile(json)
+      return json
+    }
+    return null
   } catch {
     return null
   }
@@ -52,8 +73,10 @@ function writeProfileFile(json) {
 
 function clearProfileFile() {
   try {
-    const p = profilePath()
-    if (existsSync(p)) unlinkSync(p)
+    const paths = [profilePath(), ...legacyProfileCandidates()]
+    for (const p of paths) {
+      if (existsSync(p)) unlinkSync(p)
+    }
     return true
   } catch {
     return false
@@ -172,7 +195,7 @@ async function createWindow() {
   const distRoot = resolveDistRoot()
   if (!distRoot) {
     dialog.showErrorBox(
-      'ChromaSheet',
+      'EasyGamut',
       'App files are missing (dist/index.html).\n\nRebuild with: npm run build',
     )
     app.quit()
@@ -188,7 +211,7 @@ async function createWindow() {
     height: 920,
     minWidth: 1024,
     minHeight: 700,
-    title: 'ChromaSheet',
+    title: 'EasyGamut',
     backgroundColor: '#0e1419',
     show: false,
     autoHideMenuBar: true,

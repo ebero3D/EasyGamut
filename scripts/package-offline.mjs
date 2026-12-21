@@ -4,9 +4,9 @@
  *
  * Usage: npm run package
  * Output under release/:
- *   ChromaSheet-Offline.zip  (Windows + Mac starters)
- *   ChromaSheet-Windows.zip
- *   ChromaSheet-Mac.zip
+ *   EasyGamut-Offline.zip  (Windows + Mac starters)
+ *   EasyGamut-Windows.zip
+ *   EasyGamut-Mac.zip
  */
 import { execSync } from 'node:child_process'
 import {
@@ -90,13 +90,13 @@ mkdirSync(releaseDir, { recursive: true })
 rmSync(staging, { recursive: true, force: true })
 mkdirSync(staging, { recursive: true })
 
-copyInto(path.join(staging, 'ChromaSheet'))
-copyInto(path.join(staging, 'ChromaSheet-Windows'))
-copyInto(path.join(staging, 'ChromaSheet-Mac'))
+copyInto(path.join(staging, 'EasyGamut'))
+copyInto(path.join(staging, 'EasyGamut-Windows'))
+copyInto(path.join(staging, 'EasyGamut-Mac'))
 
-await writeZip('ChromaSheet', 'ChromaSheet-Offline.zip')
-await writeZip('ChromaSheet-Windows', 'ChromaSheet-Windows.zip')
-await writeZip('ChromaSheet-Mac', 'ChromaSheet-Mac.zip')
+await writeZip('EasyGamut', 'EasyGamut-Offline.zip')
+await writeZip('EasyGamut-Windows', 'EasyGamut-Windows.zip')
+await writeZip('EasyGamut-Mac', 'EasyGamut-Mac.zip')
 
 rmSync(staging, { recursive: true, force: true })
 console.log('\nDone. Share the zips in release/')

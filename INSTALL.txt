@@ -1,21 +1,21 @@
-ChromaSheet — how to run
+EasyGamut — how to run
 ========================
 
 Desktop app (recommended)
 -------------------------
 Windows
-  1. Unzip the folder (or download ChromaSheet-*-windows-portable.exe).
-  2. Double-click ChromaSheet (the .exe).
+  1. Unzip the folder (or download EasyGamut-*-windows-portable.exe).
+  2. Double-click EasyGamut (the .exe).
   3. A normal app window opens — no browser, no Terminal window.
 
 Mac
-  1. Unzip ChromaSheet-*-mac.zip.
-  2. Open ChromaSheet.app (first time: right-click → Open → Open).
+  1. Unzip EasyGamut-*-mac.zip.
+  2. Open EasyGamut.app (first time: right-click → Open → Open).
   3. A normal app window opens.
 
 Linux
   1. Make the AppImage executable, then double-click it
-     (or: chmod +x ChromaSheet-*.AppImage && ./ChromaSheet-*.AppImage).
+     (or: chmod +x EasyGamut-*.AppImage && ./EasyGamut-*.AppImage).
 
 Images stay on your computer — nothing is uploaded to a server.
 

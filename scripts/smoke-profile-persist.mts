@@ -6,7 +6,7 @@ const out = '/opt/cursor/artifacts/screenshots'
 mkdirSync(out, { recursive: true })
 
 const profile = {
-  kind: 'chromasheet.profile',
+  kind: 'easygamut.profile',
   version: 3,
   name: 'should-be-overridden',
   exportedAt: new Date().toISOString(),
@@ -61,8 +61,8 @@ await page.goto('http://127.0.0.1:43123/', { waitUntil: 'networkidle' })
 await page.evaluate(() => localStorage.clear())
 await page.reload({ waitUntil: 'networkidle' })
 
-const fileName = 'Bambu-X1C-v3.chromasheet.json'
-await page.locator('input[type="file"][accept*="chromasheet"]').setInputFiles({
+const fileName = 'Bambu-X1C-v3.easygamut.json'
+await page.locator('input[type="file"][accept*="easygamut"]').setInputFiles({
   name: fileName,
   mimeType: 'application/json',
   buffer: Buffer.from(JSON.stringify(profile, null, 2)),
@@ -81,7 +81,7 @@ await page.screenshot({
 })
 
 const stored = await page.evaluate(() =>
-  localStorage.getItem('chromasheet.profile.v3'),
+  localStorage.getItem('easygamut.profile.v3'),
 )
 if (!stored) throw new Error('profile not in localStorage')
 const parsed = JSON.parse(stored) as {

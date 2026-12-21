@@ -118,13 +118,16 @@ export const DEFAULT_SETTINGS: AppSettings = {
 }
 
 
-const STORAGE_KEY = 'chromasheet.settings.v3'
+const STORAGE_KEY = 'easygamut.settings.v3'
 /** Last uploaded/applied profile card (settings + name). */
-const PROFILE_STORAGE_KEY = 'chromasheet.profile.v3'
+const PROFILE_STORAGE_KEY = 'easygamut.profile.v3'
+/** Previous product keys, read once so a rename does not drop saved settings. */
+const LEGACY_STORAGE_KEY = 'chromasheet.settings.v3'
+const LEGACY_PROFILE_STORAGE_KEY = 'chromasheet.profile.v3'
 
-function getDesktop(): ChromasheetDesktop | undefined {
+function getDesktop(): EasyGamutDesktop | undefined {
   if (typeof window === 'undefined') return undefined
-  return window.chromasheetDesktop
+  return window.easygamutDesktop
 }
 
 /** True when running inside the Electron desktop shell. */
@@ -134,8 +137,8 @@ export function isDesktopApp(): boolean {
 
 /**
  * Display name for an uploaded profile file.
- * Uses the file name stem (drops `.chromasheet.json` / `.json`) so the
- * Profile field matches the version you picked in the file picker.
+ * Uses the file name stem (drops `.easygamut.json` / `.chromasheet.json` / `.json`)
+ * so the Profile field matches the version you picked in the file picker.
  */
 export function profileNameFromFileName(fileName: string): string {
   let name =
@@ -145,7 +148,9 @@ export function profileNameFromFileName(fileName: string): string {
       .pop()
       ?.trim() || fileName.trim()
   const lower = name.toLowerCase()
-  if (lower.endsWith('.chromasheet.json')) {
+  if (lower.endsWith('.easygamut.json')) {
+    name = name.slice(0, -'.easygamut.json'.length)
+  } else if (lower.endsWith('.chromasheet.json')) {
     name = name.slice(0, -'.chromasheet.json'.length)
   } else if (lower.endsWith('.json')) {
     name = name.slice(0, -'.json'.length)
@@ -248,7 +253,7 @@ export function mixLayersFromRepeats(repeats: number): number {
   )
 }
 
-export const PROFILE_KIND = 'chromasheet.profile' as const
+export const PROFILE_KIND = 'easygamut.profile' as const
 export const PROFILE_VERSION = 3
 
 export interface SettingsProfileCard {
@@ -380,12 +385,21 @@ export function parseAppSettings(raw: unknown): AppSettings {
   }
 }
 
+function readStoredValue(key: string, legacyKey: string): string | null {
+  const current = localStorage.getItem(key)
+  if (current) return current
+  const legacy = localStorage.getItem(legacyKey)
+  if (!legacy) return null
+  localStorage.setItem(key, legacy)
+  return legacy
+}
+
 function loadFromLocalStorage(): SettingsProfileCard | null {
   try {
-    const raw = localStorage.getItem(PROFILE_STORAGE_KEY)
+    const raw = readStoredValue(PROFILE_STORAGE_KEY, LEGACY_PROFILE_STORAGE_KEY)
     if (!raw) {
       // Migrate legacy bare-settings blob if present.
-      const legacy = localStorage.getItem(STORAGE_KEY)
+      const legacy = readStoredValue(STORAGE_KEY, LEGACY_STORAGE_KEY)
       if (!legacy) return null
       const parsed = JSON.parse(legacy) as unknown
       const settings = parseAppSettings(parsed)
@@ -482,7 +496,7 @@ export function buildProfileCard(
   const stamp = new Date()
   const label =
     name?.trim() ||
-    `ChromaSheet ${stamp.toISOString().slice(0, 10)} ${stamp
+    `EasyGamut ${stamp.toISOString().slice(0, 10)} ${stamp
       .toTimeString()
       .slice(0, 5)}`
   return {
@@ -501,7 +515,9 @@ export function profileCardToJson(card: SettingsProfileCard): string {
 export function profileFileName(card: SettingsProfileCard): string {
   let base = card.name.trim()
   const lower = base.toLowerCase()
-  if (lower.endsWith('.chromasheet.json')) {
+  if (lower.endsWith('.easygamut.json')) {
+    base = base.slice(0, -'.easygamut.json'.length)
+  } else if (lower.endsWith('.chromasheet.json')) {
     base = base.slice(0, -'.chromasheet.json'.length)
   } else if (lower.endsWith('.json')) {
     base = base.slice(0, -'.json'.length)
@@ -511,7 +527,7 @@ export function profileFileName(card: SettingsProfileCard): string {
     .replace(/-+/g, '-')
     .replace(/^-|-$/g, '')
     .slice(0, 48)
-  return `${safe || 'chromasheet-profile'}.chromasheet.json`
+  return `${safe || 'easygamut-profile'}.easygamut.json`
 }
 
 export function parseProfileCard(raw: unknown): {
@@ -519,7 +535,7 @@ export function parseProfileCard(raw: unknown): {
   name: string
 } {
   if (!raw || typeof raw !== 'object') {
-    throw new Error('That file is not a ChromaSheet settings profile.')
+    throw new Error('That file is not a EasyGamut settings profile.')
   }
   const obj = raw as Record<string, unknown>
   // New profile cards wrap settings; also accept a bare AppSettings JSON.
@@ -537,7 +553,7 @@ export function parseProfileCard(raw: unknown): {
       name: 'Uploaded profile',
     }
   }
-  throw new Error('That file is not a ChromaSheet settings profile.')
+  throw new Error('That file is not a EasyGamut settings profile.')
 }
 
 export async function readProfileFile(
@@ -567,6 +583,8 @@ export function clearSettings(): void {
   try {
     localStorage.removeItem(STORAGE_KEY)
     localStorage.removeItem(PROFILE_STORAGE_KEY)
+    localStorage.removeItem(LEGACY_STORAGE_KEY)
+    localStorage.removeItem(LEGACY_PROFILE_STORAGE_KEY)
   } catch {
     /* ignore */
   }

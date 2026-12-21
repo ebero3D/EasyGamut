@@ -44,7 +44,7 @@ function isPure(stack: FilamentId[], id: FilamentId) {
   return stack.length > 0 && stack.every((x) => x === id)
 }
 
-const src = loadPng('/tmp/chromasheet-atlas-source.png')
+const src = loadPng('/tmp/easygamut-atlas-source.png')
 const rowCh: { y: number; avg: number }[] = []
 for (let y = 0; y < src.h; y += 4) {
   let s = 0

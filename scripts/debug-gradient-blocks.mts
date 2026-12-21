@@ -65,7 +65,7 @@ function isPure(stack: FilamentId[], id: FilamentId): boolean {
   return stack.length > 0 && stack.every((x) => x === id)
 }
 
-const src = loadPng('/tmp/chromasheet-atlas-source.png')
+const src = loadPng('/tmp/easygamut-atlas-source.png')
 const layers = 10
 const yRow = Math.floor(src.h * 0.12) // top rainbow band
 const rowTargets: Rgb[] = []

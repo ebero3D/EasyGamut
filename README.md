@@ -1,4 +1,4 @@
-# ChromaSheet
+# EasyGamut
 
 Turn a photo into a **translucent CMYBW** (cyan, magenta, yellow, black, white) filament stack for multi-color 3D printing. Preview the expected mix or slide through each layer, then download a **color-named 3MF** for Bambu Studio, Orca Slicer, or PrusaSlicer.
 
@@ -10,15 +10,15 @@ Images are processed **on your computer** — they are not uploaded to a server.
 
 ### Desktop app (recommended)
 
-Download the build for your computer and double-click it. ChromaSheet opens in its **own app window** (no browser tabs or address bar).
+Download the build for your computer and double-click it. EasyGamut opens in its **own app window** (no browser tabs or address bar).
 
 Current release: **v0.1.12** — Windows, Mac, and Linux desktop builds share this same version number.
 
 | System | File |
 |--------|------|
-| Windows | `ChromaSheet-0.1.12-windows-portable.exe` |
-| Mac | `ChromaSheet-0.1.12-mac.zip` → open `ChromaSheet.app` |
-| Linux | `ChromaSheet-0.1.12-linux.AppImage` |
+| Windows | `EasyGamut-0.1.12-windows-portable.exe` |
+| Mac | `EasyGamut-0.1.12-mac.zip` → open `EasyGamut.app` |
+| Linux | `EasyGamut-0.1.12-linux.AppImage` |
 
 1. Upload a photo (or use the calibration wheel).
 2. Adjust size / settings, press **Calculate**, then **Download 3MF**.
@@ -30,7 +30,7 @@ See **INSTALL.txt** for SmartScreen / first-open tips.
 
 If you prefer a zip that opens in Chrome/Edge/Safari:
 
-1. Unzip **ChromaSheet-Offline.zip**.
+1. Unzip **EasyGamut-Offline.zip**.
 2. **Windows:** double-click `Start-Windows.bat`  
    **Mac:** double-click `Start-Mac.command`
 3. Your browser opens http://127.0.0.1:4521/ — leave the starter window open while you use it.
@@ -56,7 +56,7 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 - **Max colors / vectorize** (default **0** = pixel mode): posterizes to N colors, merges solid regions (no dither), then meshes on a finer grid with optional edge smoothing so stairs soften without overlapping filament volumes.
 - **Print brightness** (default **0**): lifts photo targets toward white before solving (0–40%). Use when prints look darker than Expected — common with a **black back panel**, which is ignored in the Expected preview but absorbs a lot of light in the real print. Try 15–30, or switch the back panel to white.
 - **Filament transmission**: opaque black (low value) darkens more per layer; opaque white lightens more. Setting white to “clear” does **not** make the solver use more white.
-- Settings profiles download as `.chromasheet.json` cards. Uploading a profile sets its name from the **file name**. In the desktop/portable app, the last loaded profile is written into local app data and restored on the next launch (not browser storage alone).
+- Settings profiles download as `.easygamut.json` cards. Uploading a profile sets its name from the **file name**. In the desktop/portable app, the last loaded profile is written into local app data and restored on the next launch (not browser storage alone).
 - Press **Calculate** after changing settings (does not auto-run on every edit)
 - **Calibration mode** to tune corrected filament colors against a test print
 

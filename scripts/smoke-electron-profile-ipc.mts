@@ -1,6 +1,6 @@
 /**
  * Smoke-test Electron userData profile IPC without a visible window.
- * Writes, reads, and clears last-profile.chromasheet.json via the same
+ * Writes, reads, and clears last-profile.easygamut.json via the same
  * handlers the portable app uses.
  */
 import { createRequire } from 'node:module'
@@ -11,7 +11,7 @@ import { spawn } from 'node:child_process'
 const require = createRequire(import.meta.url)
 const electronPath = require('electron')
 
-const userData = join('/tmp', `chromasheet-profile-ipc-${process.pid}`)
+const userData = join('/tmp', `easygamut-profile-ipc-${process.pid}`)
 rmSync(userData, { recursive: true, force: true })
 
 const child = spawn(
@@ -21,7 +21,7 @@ const child = spawn(
     env: {
       ...process.env,
       ELECTRON_USER_DATA: userData,
-      CHROMASHEET_USER_DATA: userData,
+      EASYGAMUT_USER_DATA: userData,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   },

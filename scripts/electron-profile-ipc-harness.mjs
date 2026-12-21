@@ -11,11 +11,11 @@ import {
 } from 'node:fs'
 import { join } from 'node:path'
 
-const PROFILE_FILE = 'last-profile.chromasheet.json'
+const PROFILE_FILE = 'last-profile.easygamut.json'
 const userData =
-  process.env.CHROMASHEET_USER_DATA ||
+  process.env.EASYGAMUT_USER_DATA ||
   process.env.ELECTRON_USER_DATA ||
-  join(app.getPath('temp'), `chromasheet-ipc-${process.pid}`)
+  join(app.getPath('temp'), `easygamut-ipc-${process.pid}`)
 
 app.setPath('userData', userData)
 
@@ -68,7 +68,7 @@ app.whenReady().then(() => {
     })
 
     const card = {
-      kind: 'chromasheet.profile',
+      kind: 'easygamut.profile',
       version: 3,
       name: 'Bambu-X1C-v3',
       exportedAt: new Date().toISOString(),

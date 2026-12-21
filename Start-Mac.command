@@ -2,13 +2,13 @@
 cd "$(dirname "$0")"
 
 echo ""
-echo " ChromaSheet"
+echo " EasyGamut"
 echo " -----------"
 echo ""
 
 if [ ! -f "dist/index.html" ]; then
   echo " The app files are missing (dist/index.html)."
-  echo " Re-download the ChromaSheet zip, or ask the sender to run: npm run package"
+  echo " Re-download the EasyGamut zip, or ask the sender to run: npm run package"
   echo ""
   read -r -p "Press Enter to close…"
   exit 1
@@ -27,7 +27,7 @@ open_url() {
 }
 
 echo " Starting local server on ${URL}"
-echo " Leave this window open while you use ChromaSheet."
+echo " Leave this window open while you use EasyGamut."
 echo " Press Ctrl+C when you are done."
 echo ""
 

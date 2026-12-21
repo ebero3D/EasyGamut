@@ -1,9 +1,9 @@
 {
-  "name": "chromasheet",
+  "name": "easygamut",
   "private": true,
   "version": "0.1.14",
   "description": "Turn photos into translucent CMYBW filament stacks for multi-color 3D printing",
-  "author": "ChromaSheet",
+  "author": "EasyGamut",
   "type": "module",
   "main": "electron/main.mjs",
   "scripts": {
@@ -53,9 +53,9 @@
     "vite": "^8.3.0"
   },
   "build": {
-    "appId": "app.chromasheet.desktop",
-    "productName": "ChromaSheet",
-    "copyright": "Copyright © ChromaSheet",
+    "appId": "app.easygamut.desktop",
+    "productName": "EasyGamut",
+    "copyright": "Copyright © EasyGamut",
     "directories": {
       "output": "release",
       "buildResources": "build"
@@ -71,7 +71,7 @@
         "AppImage"
       ],
       "category": "Graphics",
-      "artifactName": "ChromaSheet-${version}-linux.${ext}"
+      "artifactName": "EasyGamut-${version}-linux.${ext}"
     },
     "win": {
       "target": [
@@ -82,18 +82,18 @@
           ]
         }
       ],
-      "artifactName": "ChromaSheet-${version}-windows-portable.${ext}"
+      "artifactName": "EasyGamut-${version}-windows-portable.${ext}"
     },
     "mac": {
       "target": [
         "zip"
       ],
       "category": "public.app-category.graphics-design",
-      "artifactName": "ChromaSheet-${version}-mac.${ext}",
+      "artifactName": "EasyGamut-${version}-mac.${ext}",
       "identity": null
     },
     "portable": {
-      "artifactName": "ChromaSheet-${version}-windows-portable.${ext}"
+      "artifactName": "EasyGamut-${version}-windows-portable.${ext}"
     }
   }
 }

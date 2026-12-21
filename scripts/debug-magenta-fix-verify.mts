@@ -31,7 +31,7 @@ function countsKey(stack: FilamentId[]) {
   return JSON.stringify(c)
 }
 
-const src = loadPng('/tmp/chromasheet-atlas-source.png')
+const src = loadPng('/tmp/easygamut-atlas-source.png')
 const row: Rgb[] = []
 for (let x = 0; x < src.w; x++) row.push(src.pixels[8 * src.w + x])
 const opts = {

@@ -112,7 +112,7 @@ function runStats(
   }
 }
 
-const src = loadPng('/tmp/chromasheet-atlas-source.png')
+const src = loadPng('/tmp/easygamut-atlas-source.png')
 let bestY = 0
 let bestCh = -1
 for (let y = 0; y < Math.min(src.h, 40); y++) {

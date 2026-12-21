@@ -2,15 +2,15 @@
 setlocal EnableExtensions
 cd /d "%~dp0"
 
-title ChromaSheet
+title EasyGamut
 echo.
-echo  ChromaSheet
+echo  EasyGamut
 echo  -----------
 echo.
 
 if not exist "dist\index.html" (
   echo  The app files are missing ^(dist\index.html^).
-  echo  Re-download the ChromaSheet zip, or ask the sender to run: npm run package
+  echo  Re-download the EasyGamut zip, or ask the sender to run: npm run package
   echo.
   pause
   exit /b 1
@@ -20,7 +20,7 @@ REM Prefer PowerShell ^(built into Windows^) — no Python/Node required.
 where powershell >nul 2>nul
 if %ERRORLEVEL%==0 (
   echo  Starting local server on http://127.0.0.1:4521/
-  echo  Leave this window open while you use ChromaSheet.
+  echo  Leave this window open while you use EasyGamut.
   echo  Close it ^(or press Ctrl+C^) when you are done.
   echo.
   powershell -NoProfile -ExecutionPolicy Bypass -File "%~dp0scripts\static-server.ps1" -Port 4521 -Root "%~dp0dist"
@@ -45,7 +45,7 @@ if %ERRORLEVEL%==0 (
 
 echo  Could not start: PowerShell and Python were not found.
 echo  Install Python from https://www.python.org/downloads/ ^(check "Add to PATH"^)
-echo  or open the hosted ChromaSheet link in Chrome instead.
+echo  or open the hosted EasyGamut link in Chrome instead.
 echo.
 pause
 exit /b 1

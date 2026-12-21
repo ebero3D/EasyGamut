@@ -39,7 +39,7 @@ function countsOf(stack: FilamentId[]) {
   return c
 }
 
-const src = loadPng('/tmp/chromasheet-atlas-source.png')
+const src = loadPng('/tmp/easygamut-atlas-source.png')
 const yRow = 8
 const row: Rgb[] = []
 for (let x = 0; x < src.w; x++) row.push(src.pixels[yRow * src.w + x])

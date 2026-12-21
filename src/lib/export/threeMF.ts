@@ -169,7 +169,7 @@ export async function exportThreeMF(
       `<model unit="millimeter" xml:lang="en-US" ` +
       `xmlns="http://schemas.microsoft.com/3dmanufacturing/core/2015/02" ` +
       `xmlns:m="http://schemas.microsoft.com/3dmanufacturing/material/2015/02">` +
-      `<metadata name="Application">ChromaSheet</metadata>` +
+      `<metadata name="Application">EasyGamut</metadata>` +
       `<metadata name="Title">CMYBW Color Sheet</metadata>` +
       `<resources><basematerials id="1">${basematerialsIndexed}</basematerials>`,
   )
@@ -201,7 +201,7 @@ export async function exportThreeMF(
     .join('\n')
   meta?.file(
     'filament_list.txt',
-    `# ChromaSheet filament map (manual fallback)\n# Index\tName\tColor\n${filamentList}\n`,
+    `# EasyGamut filament map (manual fallback)\n# Index\tName\tColor\n${filamentList}\n`,
   )
 
   return zip.generateAsync({

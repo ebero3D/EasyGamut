@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 
 /** Desktop bridge exposed by electron/preload.cjs */
-interface ChromasheetDesktop {
+interface EasyGamutDesktop {
   isDesktop: true
   loadProfileSync: () => string | null
   saveProfileSync: (json: string) => boolean
@@ -12,5 +12,5 @@ interface ChromasheetDesktop {
 }
 
 interface Window {
-  chromasheetDesktop?: ChromasheetDesktop
+  easygamutDesktop?: EasyGamutDesktop
 }

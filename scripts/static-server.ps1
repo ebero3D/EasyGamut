@@ -1,4 +1,4 @@
-# ChromaSheet local static server (Windows PowerShell 5.1+)
+# EasyGamut local static server (Windows PowerShell 5.1+)
 # Serves the dist/ folder on http://127.0.0.1:4521/
 param(
   [int]$Port = 4521,
@@ -43,13 +43,13 @@ $listener.Prefixes.Add($prefix)
 try {
   $listener.Start()
 } catch {
-  Write-Host "Could not listen on $prefix — is another ChromaSheet window already open?"
+  Write-Host "Could not listen on $prefix — is another EasyGamut window already open?"
   Write-Host $_.Exception.Message
   exit 1
 }
 
 Write-Host ""
-Write-Host "ChromaSheet is running."
+Write-Host "EasyGamut is running."
 Write-Host "Open: $prefix"
 Write-Host "Leave this window open while you use the app."
 Write-Host "Press Ctrl+C to stop."
