@@ -20,4 +20,4 @@ export const SUGGESTION_ENDPOINT = 'https://api.web3forms.com/submit'
  * designed to be public. While empty, the suggestion form skips the web
  * service and offers the Gmail / copy fallback right away.
  */
-export const WEB3FORMS_ACCESS_KEY = ''
+export const WEB3FORMS_ACCESS_KEY = '4f13e60c-cc06-46ca-9403-9c48e338d823'

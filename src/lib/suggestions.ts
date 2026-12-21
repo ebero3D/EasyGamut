@@ -137,18 +137,16 @@ export async function sendSuggestion(input: SuggestionInput): Promise<void> {
     res = await fetch(SUGGESTION_ENDPOINT, {
       signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
       method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Accept: 'application/json',
-      },
-      body: JSON.stringify({
+      headers: { Accept: 'application/json' },
+      // Form-encoded (not JSON): a simple request with no CORS preflight,
+      // which Web3Forms' firewall accepts more reliably.
+      body: new URLSearchParams({
         access_key: accessKey,
         subject: SUGGESTION_SUBJECT,
         from_name: 'EasyGamut website',
         message: input.message.trim(),
         ...(email ? { email, replyto: email } : {}),
         page: window.location.href,
-        botcheck: false,
       }),
     })
   } catch {
