@@ -1,4 +1,4 @@
-import { SUGGESTION_ENDPOINT } from '@/lib/links'
+import { SUGGESTION_EMAIL, SUGGESTION_ENDPOINT } from '@/lib/links'
 
 const HISTORY_KEY = 'easygamut.suggestions.sent'
 
@@ -13,7 +13,19 @@ export const MIN_MESSAGE_CHARS = 10
 export const MAX_MESSAGE_CHARS = 2000
 const MAX_LINKS = 2
 
+/** Give up on the delivery service after this long. */
+const SEND_TIMEOUT_MS = 15000
+
 const DAY_MS = 24 * 60 * 60 * 1000
+
+/** mailto: link that sends the same suggestion without the web service. */
+export function suggestionMailto(message: string): string {
+  const params = new URLSearchParams({
+    subject: 'EasyGamut suggestion',
+    body: message.trim(),
+  })
+  return `mailto:${SUGGESTION_EMAIL}?${params.toString().replace(/\+/g, '%20')}`
+}
 
 function readHistory(now: number): number[] {
   try {
@@ -98,21 +110,29 @@ export async function sendSuggestion(input: SuggestionInput): Promise<void> {
     return
   }
   const email = input.email.trim()
-  const res = await fetch(SUGGESTION_ENDPOINT, {
-    method: 'POST',
-    headers: {
-      'Content-Type': 'application/json',
-      Accept: 'application/json',
-    },
-    body: JSON.stringify({
-      _subject: 'EasyGamut suggestion',
-      _template: 'table',
-      _captcha: 'false',
-      message: input.message.trim(),
-      ...(email ? { email, _replyto: email } : { email: '(not provided)' }),
-      page: window.location.href,
-    }),
-  })
+  let res: Response
+  try {
+    res = await fetch(SUGGESTION_ENDPOINT, {
+      signal: AbortSignal.timeout(SEND_TIMEOUT_MS),
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({
+        _subject: 'EasyGamut suggestion',
+        _template: 'table',
+        _captcha: 'false',
+        message: input.message.trim(),
+        ...(email ? { email, _replyto: email } : { email: '(not provided)' }),
+        page: window.location.href,
+      }),
+    })
+  } catch {
+    throw new Error(
+      'The suggestion service is not responding right now.',
+    )
+  }
   const data: { success?: string | boolean; message?: string } = await res
     .json()
     .catch(() => ({}))

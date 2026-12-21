@@ -7,6 +7,7 @@ import {
   MAX_MESSAGE_CHARS,
   rateLimitReason,
   sendSuggestion,
+  suggestionMailto,
   validateSuggestion,
 } from '@/lib/suggestions'
 
@@ -31,6 +32,7 @@ function SuggestionDialogBody({ onDismiss }: { onDismiss: () => void }) {
   const [email, setEmail] = useState('')
   const [honeypot, setHoneypot] = useState('')
   const [error, setError] = useState<string | null>(null)
+  const [failedToSend, setFailedToSend] = useState(false)
   const messageRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
@@ -45,12 +47,14 @@ function SuggestionDialogBody({ onDismiss }: { onDismiss: () => void }) {
       return
     }
     setError(null)
+    setFailedToSend(false)
     setPhase('sending')
     try {
       await sendSuggestion(input)
       setPhase('sent')
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not send right now.')
+      setFailedToSend(true)
       setPhase('edit')
     }
   }
@@ -145,7 +149,20 @@ function SuggestionDialogBody({ onDismiss }: { onDismiss: () => void }) {
                 />
               </div>
               {error && (
-                <p className="text-xs text-[var(--color-warn)]">{error}</p>
+                <p className="text-xs text-[var(--color-warn)]">
+                  {error}
+                  {failedToSend && (
+                    <>
+                      {' '}
+                      <a
+                        className="underline"
+                        href={suggestionMailto(message)}
+                      >
+                        Email it instead
+                      </a>
+                    </>
+                  )}
+                </p>
               )}
               <button type="submit" className="hidden" />
             </form>
