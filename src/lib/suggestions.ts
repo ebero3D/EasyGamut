@@ -1,0 +1,125 @@
+import { SUGGESTION_ENDPOINT } from '@/lib/links'
+
+const HISTORY_KEY = 'easygamut.suggestions.sent'
+
+/** Seconds the dialog must be open before sending (bots submit instantly). */
+export const MIN_FILL_SECONDS = 5
+/** Minimum gap between suggestions from the same browser. */
+export const COOLDOWN_MINUTES = 10
+/** Maximum suggestions per browser in a rolling 24 hours. */
+export const DAILY_LIMIT = 3
+
+export const MIN_MESSAGE_CHARS = 10
+export const MAX_MESSAGE_CHARS = 2000
+const MAX_LINKS = 2
+
+const DAY_MS = 24 * 60 * 60 * 1000
+
+function readHistory(now: number): number[] {
+  try {
+    const raw = localStorage.getItem(HISTORY_KEY)
+    const list: unknown = raw ? JSON.parse(raw) : []
+    if (!Array.isArray(list)) return []
+    return list.filter(
+      (t): t is number => typeof t === 'number' && now - t < DAY_MS,
+    )
+  } catch {
+    return []
+  }
+}
+
+function recordSent(now: number) {
+  try {
+    const list = [...readHistory(now), now]
+    localStorage.setItem(HISTORY_KEY, JSON.stringify(list))
+  } catch {
+    /* storage unavailable — rate limit is best-effort */
+  }
+}
+
+/** Returns a user-facing reason sending is blocked right now, or null. */
+export function rateLimitReason(now = Date.now()): string | null {
+  const history = readHistory(now)
+  if (history.length >= DAILY_LIMIT) {
+    const nextMs = history[0] + DAY_MS - now
+    const hours = Math.max(1, Math.ceil(nextMs / (60 * 60 * 1000)))
+    return `Thanks for all the ideas! You can send more in about ${hours} hour${hours === 1 ? '' : 's'}.`
+  }
+  const last = history[history.length - 1]
+  if (last != null) {
+    const waitMs = last + COOLDOWN_MINUTES * 60 * 1000 - now
+    if (waitMs > 0) {
+      const mins = Math.ceil(waitMs / 60000)
+      return `Please wait ${mins} minute${mins === 1 ? '' : 's'} before sending another suggestion.`
+    }
+  }
+  return null
+}
+
+export interface SuggestionInput {
+  message: string
+  email: string
+  /** Hidden honeypot — real visitors never fill it in. */
+  honeypot: string
+  openedAt: number
+}
+
+/** Returns a user-facing validation error, or null when the input is sendable. */
+export function validateSuggestion(
+  input: SuggestionInput,
+  now = Date.now(),
+): string | null {
+  const message = input.message.trim()
+  if (message.length < MIN_MESSAGE_CHARS) {
+    return `Please write at least ${MIN_MESSAGE_CHARS} characters.`
+  }
+  if (message.length > MAX_MESSAGE_CHARS) {
+    return `Please keep it under ${MAX_MESSAGE_CHARS} characters.`
+  }
+  const links = message.match(/https?:\/\/|www\./gi)?.length ?? 0
+  if (links > MAX_LINKS) {
+    return `Please include at most ${MAX_LINKS} links.`
+  }
+  const email = input.email.trim()
+  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+    return 'That email address does not look right (or leave it blank).'
+  }
+  if ((now - input.openedAt) / 1000 < MIN_FILL_SECONDS) {
+    return 'That was fast! Give it a few more seconds, then send again.'
+  }
+  return rateLimitReason(now)
+}
+
+export async function sendSuggestion(input: SuggestionInput): Promise<void> {
+  const now = Date.now()
+  // Pretend success for bots that filled the honeypot so they do not retry.
+  if (input.honeypot.trim()) {
+    recordSent(now)
+    return
+  }
+  const email = input.email.trim()
+  const res = await fetch(SUGGESTION_ENDPOINT, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json',
+    },
+    body: JSON.stringify({
+      _subject: 'EasyGamut suggestion',
+      _template: 'table',
+      _captcha: 'false',
+      message: input.message.trim(),
+      ...(email ? { email, _replyto: email } : { email: '(not provided)' }),
+      page: window.location.href,
+    }),
+  })
+  const data: { success?: string | boolean; message?: string } = await res
+    .json()
+    .catch(() => ({}))
+  if (!res.ok || String(data.success) === 'false') {
+    throw new Error(
+      data.message || 'Could not send right now. Please try again later.',
+    )
+  }
+  recordSent(now)
+}

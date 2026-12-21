@@ -5,6 +5,7 @@ import {
   Download,
   FilePlus,
   ImagePlus,
+  Lightbulb,
   Loader2,
   Target,
   Upload,
@@ -12,6 +13,7 @@ import {
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { SupportButton } from '@/components/SupportButton'
+import { SuggestionDialog } from '@/components/SuggestionDialog'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
@@ -134,6 +136,7 @@ export default function App() {
   const [calibrationMode, setCalibrationMode] = useState(false)
   const [rightPanel, setRightPanel] = useState<RightPanel>('controls')
   const [creatingProfile, setCreatingProfile] = useState(false)
+  const [suggesting, setSuggesting] = useState(false)
   const [hasActiveProfile, setHasActiveProfile] = useState(
     initialHasActiveProfile,
   )
@@ -966,6 +969,14 @@ export default function App() {
                 Settings changed — recalculate
               </span>
             )}
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => setSuggesting(true)}
+            >
+              <Lightbulb className="h-3.5 w-3.5 text-[var(--color-signal)]" />
+              Suggest a feature
+            </Button>
             <SupportButton />
           </div>
         </div>
@@ -1815,6 +1826,14 @@ export default function App() {
         <div className="mx-auto flex max-w-[1600px] flex-wrap items-center justify-between gap-2">
           <p>Free to use · Photos are processed in your browser and never uploaded.</p>
           <div className="flex flex-wrap items-center gap-4">
+            <button
+              type="button"
+              onClick={() => setSuggesting(true)}
+              className="inline-flex items-center gap-1.5 text-[var(--color-mist)] hover:text-[var(--color-signal)] hover:underline"
+            >
+              <Lightbulb className="h-3.5 w-3.5" />
+              Suggest a feature
+            </button>
             {BUY_ME_A_COFFEE_URL.trim() && (
               <a
                 href={BUY_ME_A_COFFEE_URL.trim()}
@@ -1837,6 +1856,8 @@ export default function App() {
           </div>
         </div>
       </footer>
+
+      <SuggestionDialog open={suggesting} onDismiss={() => setSuggesting(false)} />
 
       <ProfileCreateDialog
         open={creatingProfile}

@@ -30,7 +30,9 @@ The 3MF objects are named **White**, **Black**, **Yellow**, **Magenta**, and **C
 
 ## Support EasyGamut
 
-EasyGamut is free to use. Once your Buy Me a Coffee page is live, paste its URL into `BUY_ME_A_COFFEE_URL` in [`src/lib/links.ts`](src/lib/links.ts) and push to `main` — the **Buy me a coffee** button in the header and footer turns on automatically.
+EasyGamut is free to use. If it helps you, you can [buy me a coffee](https://buymeacoffee.com/ebero).
+
+Have an idea or found a bug? Use **Suggest a feature** in the app header or footer. Suggestions are delivered by [FormSubmit](https://formsubmit.co/) with spam filtering (hidden honeypot field, minimum time on the form, and a per-browser cooldown of one per 10 minutes and three per day).
 
 ---
 
