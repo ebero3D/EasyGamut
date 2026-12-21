@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import {
+  BookOpen,
   Calculator,
   Coffee,
   Download,
@@ -14,6 +15,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { SupportButton } from '@/components/SupportButton'
 import { SuggestionDialog } from '@/components/SuggestionDialog'
+import {
+  DownloadDialog,
+  type DownloadChoice,
+} from '@/components/DownloadDialog'
+import { InstructionsDialog } from '@/components/InstructionsDialog'
 import { DeferredNumberInput } from '@/components/ui/deferred-number-input'
 import { Label } from '@/components/ui/label'
 import { Slider } from '@/components/ui/slider'
@@ -32,7 +38,7 @@ import {
 import { DEFAULT_FIRST_LAYER } from '@/lib/color/firstLayer'
 import type { CellSolveResult } from '@/lib/color/stackSolver'
 import { mixPaletteSize } from '@/lib/color/stackSolver'
-import { downloadBlob } from '@/lib/export/threeMF'
+import { downloadBlob } from '@/lib/export/download'
 import { deltaE, predictStackColor } from '@/lib/color/forwardModel'
 import { buildSheetMeshes, type TriMesh } from '@/lib/geometry/sheet'
 import {
@@ -173,6 +179,10 @@ export default function App() {
   const [progress, setProgress] = useState(0)
   const [error, setError] = useState<string | null>(null)
   const [exporting, setExporting] = useState(false)
+  const [downloadOpen, setDownloadOpen] = useState(false)
+  const [showInstructions, setShowInstructions] = useState(false)
+  /** Calculate the wheel once the new profile's settings have rendered. */
+  const [autoCalcWheel, setAutoCalcWheel] = useState(false)
 
   const baseWidthRef = useRef(DEFAULT_PRINT_LONG_SIDE_MM)
   const workerRef = useRef<Worker | null>(null)
@@ -416,6 +426,26 @@ export default function App() {
     })
     return onUpload(file)
   }, [onUpload])
+
+  const onUseCalibrationWheel = useCallback(async () => {
+    try {
+      setError(null)
+      const img = await loadCalibrationWheel()
+      if (!img) return
+      await runCalculate(img, defaultWidthMm(img))
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : 'Could not load calibration wheel.',
+      )
+      setStatus('error')
+    }
+  }, [loadCalibrationWheel, runCalculate])
+
+  useEffect(() => {
+    if (!autoCalcWheel || !sourceImg) return
+    setAutoCalcWheel(false)
+    void runCalculate(sourceImg, widthMm)
+  }, [autoCalcWheel, sourceImg, widthMm, runCalculate])
 
   const flipSourceHorizontal = useCallback(async () => {
     if (!sourceImg) return
@@ -730,7 +760,15 @@ export default function App() {
     saveStoredProfile(buildProfileCard(nextSettings, args.name))
     setSettingsNote(`Loaded profile “${args.name}”.`)
     setRightPanel('controls')
-    await loadCalibrationWheel()
+    try {
+      const img = await loadCalibrationWheel()
+      if (img) setAutoCalcWheel(true)
+    } catch (e) {
+      setError(
+        e instanceof Error ? e.message : 'Could not load calibration wheel.',
+      )
+      setStatus('error')
+    }
   }
 
   const applyCorrectedColors = () => {
@@ -833,7 +871,7 @@ export default function App() {
     setWidthLocked(w)
   }
 
-  const onExport = async () => {
+  const onExport = async ({ slicer, bambuPrinter }: DownloadChoice) => {
     if (!meshes.length) return
     setExporting(true)
     await new Promise<void>((r) => setTimeout(r, 30))
@@ -864,15 +902,24 @@ export default function App() {
           }
         })
         worker.postMessage(
-          { type: 'export', meshes: payload, filaments },
+          {
+            type: 'export',
+            meshes: payload,
+            filaments,
+            options: { slicer, layerHeightMm, bambuPrinter },
+          },
           transfer,
         )
       })
       worker.terminate()
       const blob = new Blob([buffer], { type: 'model/3mf' })
       const base = (fileName ?? 'easygamut').replace(/\.[^.]+$/, '')
-      downloadBlob(blob, `${base}-cmybw.3mf`)
+      const target =
+        slicer === 'bambu' && bambuPrinter ? `bambu-${bambuPrinter}` : slicer
+      downloadBlob(blob, `${base}-cmybw-${target}.3mf`)
+      setDownloadOpen(false)
     } catch (e) {
+      setDownloadOpen(false)
       setError(e instanceof Error ? e.message : 'Export failed.')
       setStatus('error')
     } finally {
@@ -928,6 +975,24 @@ export default function App() {
               color-named 3MF for Bambu Studio, Orca, or PrusaSlicer.
             </p>
           </div>
+          <div className="flex flex-col gap-3 md:items-end">
+          <div className="flex flex-wrap items-center gap-2.5 md:justify-end">
+            <Button
+              className="h-10 rounded-full bg-gradient-to-r from-[#1ec8c3] to-[#3ee8ff] px-5 text-sm font-bold text-[var(--color-ink)] shadow-[0_0_20px_rgba(30,200,195,0.55)] transition hover:-translate-y-0.5 hover:shadow-[0_0_28px_rgba(62,232,255,0.8)]"
+              onClick={() => setShowInstructions(true)}
+            >
+              <BookOpen className="h-4 w-4" />
+              Instructions
+            </Button>
+            <Button
+              className="h-10 rounded-full bg-gradient-to-r from-[#ffd23f] to-[#ffb020] px-5 text-sm font-bold text-[var(--color-ink)] shadow-[0_0_20px_rgba(255,210,63,0.55)] transition hover:-translate-y-0.5 hover:shadow-[0_0_28px_rgba(255,190,40,0.8)]"
+              onClick={() => setSuggesting(true)}
+            >
+              <Lightbulb className="h-4 w-4" />
+              Suggest a feature
+            </Button>
+            <SupportButton />
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-xs text-[var(--color-fog)] md:justify-end">
             {calibrationMode && (
               <span className="rounded-md border border-[var(--color-signal)]/50 bg-[var(--color-signal)]/15 px-2 py-1 text-[var(--color-signal)]">
@@ -969,15 +1034,7 @@ export default function App() {
                 Settings changed — recalculate
               </span>
             )}
-            <Button
-              variant="secondary"
-              size="sm"
-              onClick={() => setSuggesting(true)}
-            >
-              <Lightbulb className="h-3.5 w-3.5 text-[var(--color-signal)]" />
-              Suggest a feature
-            </Button>
-            <SupportButton />
+          </div>
           </div>
         </div>
 
@@ -1223,9 +1280,9 @@ export default function App() {
                 !hasActiveProfile ||
                 status === 'loading'
               }
-              onClick={() => void loadCalibrationWheel()}
+              onClick={() => void onUseCalibrationWheel()}
             >
-              Use calibration wheel
+              <Target className="h-3.5 w-3.5" /> Use calibration wheel
             </Button>
             <Button
               className="mt-2 w-full"
@@ -1253,8 +1310,8 @@ export default function App() {
           <section className="rounded-xl border border-[var(--color-slate-line)] bg-[var(--color-slate-panel)]/90 p-3">
             <Label className="mb-2 block">Download for your slicer</Label>
             <p className="mb-2 text-xs text-[var(--color-fog)]">
-              Objects are named White, Black, Yellow, Magenta, and Cyan
-              (that order matches typical slicer extruder assignment).
+              Choose Bambu Studio, Orca, PrusaSlicer, or Creality Print and the
+              file opens with layer height and filament colors already set.
             </p>
             <Button
               className="w-full"
@@ -1266,7 +1323,7 @@ export default function App() {
                 calibrationMode ||
                 !hasActiveProfile
               }
-              onClick={() => void onExport()}
+              onClick={() => setDownloadOpen(true)}
             >
               {exporting ? (
                 <>
@@ -1829,9 +1886,9 @@ export default function App() {
             <button
               type="button"
               onClick={() => setSuggesting(true)}
-              className="inline-flex items-center gap-1.5 text-[var(--color-mist)] hover:text-[var(--color-signal)] hover:underline"
+              className="inline-flex items-center gap-1.5 text-sm font-semibold text-[var(--color-yellow-filament)] hover:underline"
             >
-              <Lightbulb className="h-3.5 w-3.5" />
+              <Lightbulb className="h-4 w-4" />
               Suggest a feature
             </button>
             {BUY_ME_A_COFFEE_URL.trim() && (
@@ -1839,9 +1896,9 @@ export default function App() {
                 href={BUY_ME_A_COFFEE_URL.trim()}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="inline-flex items-center gap-1.5 text-[var(--color-signal)] hover:underline"
+                className="inline-flex items-center gap-1.5 text-sm font-semibold text-[#ff5fae] hover:underline"
               >
-                <Coffee className="h-3.5 w-3.5" />
+                <Coffee className="h-4 w-4" />
                 Buy me a coffee
               </a>
             )}
@@ -1858,6 +1915,24 @@ export default function App() {
       </footer>
 
       <SuggestionDialog open={suggesting} onDismiss={() => setSuggesting(false)} />
+
+      <DownloadDialog
+        open={downloadOpen}
+        exporting={exporting}
+        layerHeightMm={layerHeightMm}
+        objects={meshes.map((m) => ({
+          name: m.name,
+          filament: m.filament,
+          color: filamentDisplayColor(filaments[m.filament]),
+        }))}
+        onDownload={(choice) => void onExport(choice)}
+        onDismiss={() => setDownloadOpen(false)}
+      />
+
+      <InstructionsDialog
+        open={showInstructions}
+        onDismiss={() => setShowInstructions(false)}
+      />
 
       <ProfileCreateDialog
         open={creatingProfile}

@@ -147,7 +147,7 @@ export function ProfileCreateDialog({
               />
               <p className="mt-2 text-xs text-[var(--color-fog)]">
                 Use a name you’ll recognize later (printer, filament brand, or
-                version). The calibration wheel will load after you save.
+                version). The calibration wheel will load and calculate after you save.
               </p>
             </div>
           )}
