@@ -53,6 +53,8 @@ export const BAMBU_PRINTERS: { id: string; label: string }[] = [
   { id: 'a1m', label: 'A1 mini' },
   { id: 'h2d', label: 'H2D' },
   { id: 'h2s', label: 'H2S' },
+  { id: 'h3c', label: 'H3C' },
+  { id: 'p3c', label: 'P3C' },
 ]
 
 /**

@@ -33,6 +33,8 @@ PRINTERS = [
     ("a1m", "A1 mini", "Bambu Lab A1 mini 0.4 nozzle", "0.12mm Fine @BBL A1M", "Bambu PLA Basic @BBL A1M"),
     ("h2d", "H2D", "Bambu Lab H2D 0.4 nozzle", "0.12mm Fine @BBL H2D", "Bambu PLA Basic @BBL H2D"),
     ("h2s", "H2S", "Bambu Lab H2S 0.4 nozzle", "0.12mm High Quality @BBL H2S", "Bambu PLA Basic @BBL H2S"),
+    ("h3c", "H3C", "Bambu Lab H3C 0.4 nozzle", "0.12mm High Quality @BBL H3C", "Bambu PLA Basic @BBL H3C"),
+    ("p3c", "P3C", "Bambu Lab P3C 0.4 nozzle", "0.12mm High Quality @BBL P3C", "Bambu PLA Basic @BBL P3C"),
 ]
 
 CUBE = """solid c
