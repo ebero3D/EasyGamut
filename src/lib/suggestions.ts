@@ -18,13 +18,27 @@ const SEND_TIMEOUT_MS = 15000
 
 const DAY_MS = 24 * 60 * 60 * 1000
 
+const SUGGESTION_SUBJECT = 'EasyGamut suggestion'
+
 /** mailto: link that sends the same suggestion without the web service. */
 export function suggestionMailto(message: string): string {
   const params = new URLSearchParams({
-    subject: 'EasyGamut suggestion',
+    subject: SUGGESTION_SUBJECT,
     body: message.trim(),
   })
   return `mailto:${SUGGESTION_EMAIL}?${params.toString().replace(/\+/g, '%20')}`
+}
+
+/** Gmail web compose link — works when no desktop mail app handles mailto:. */
+export function suggestionGmailUrl(message: string): string {
+  const params = new URLSearchParams({
+    view: 'cm',
+    fs: '1',
+    to: SUGGESTION_EMAIL,
+    su: SUGGESTION_SUBJECT,
+    body: message.trim(),
+  })
+  return `https://mail.google.com/mail/?${params.toString()}`
 }
 
 function readHistory(now: number): number[] {
@@ -120,7 +134,7 @@ export async function sendSuggestion(input: SuggestionInput): Promise<void> {
         Accept: 'application/json',
       },
       body: JSON.stringify({
-        _subject: 'EasyGamut suggestion',
+        _subject: SUGGESTION_SUBJECT,
         _template: 'table',
         _captcha: 'false',
         message: input.message.trim(),

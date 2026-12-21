@@ -7,9 +7,11 @@ import {
   MAX_MESSAGE_CHARS,
   rateLimitReason,
   sendSuggestion,
+  suggestionGmailUrl,
   suggestionMailto,
   validateSuggestion,
 } from '@/lib/suggestions'
+import { SUGGESTION_EMAIL } from '@/lib/links'
 
 type Phase = 'edit' | 'sending' | 'sent'
 
@@ -33,6 +35,18 @@ function SuggestionDialogBody({ onDismiss }: { onDismiss: () => void }) {
   const [honeypot, setHoneypot] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [failedToSend, setFailedToSend] = useState(false)
+  const [copied, setCopied] = useState(false)
+
+  const copySuggestion = async () => {
+    try {
+      await navigator.clipboard.writeText(
+        `To: ${SUGGESTION_EMAIL}\nSubject: EasyGamut suggestion\n\n${message.trim()}`,
+      )
+      setCopied(true)
+    } catch {
+      setCopied(false)
+    }
+  }
   const messageRef = useRef<HTMLTextAreaElement | null>(null)
 
   useEffect(() => {
@@ -149,20 +163,40 @@ function SuggestionDialogBody({ onDismiss }: { onDismiss: () => void }) {
                 />
               </div>
               {error && (
-                <p className="text-xs text-[var(--color-warn)]">
-                  {error}
-                  {failedToSend && (
-                    <>
-                      {' '}
+                <p className="text-xs text-[var(--color-warn)]">{error}</p>
+              )}
+              {failedToSend && (
+                <div className="rounded-md border border-[var(--color-slate-line)] bg-[var(--color-ink)]/60 p-2.5 text-xs text-[var(--color-mist)]">
+                  <p className="mb-2">
+                    You can email it instead to{' '}
+                    <span className="select-all font-medium text-white">
+                      {SUGGESTION_EMAIL}
+                    </span>
+                    :
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <Button asChild size="sm">
                       <a
-                        className="underline"
-                        href={suggestionMailto(message)}
+                        href={suggestionGmailUrl(message)}
+                        target="_blank"
+                        rel="noopener noreferrer"
                       >
-                        Email it instead
+                        Open in Gmail
                       </a>
-                    </>
-                  )}
-                </p>
+                    </Button>
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="secondary"
+                      onClick={() => void copySuggestion()}
+                    >
+                      {copied ? 'Copied!' : 'Copy text'}
+                    </Button>
+                    <Button asChild size="sm" variant="ghost">
+                      <a href={suggestionMailto(message)}>Other mail app</a>
+                    </Button>
+                  </div>
+                </div>
               )}
               <button type="submit" className="hidden" />
             </form>
