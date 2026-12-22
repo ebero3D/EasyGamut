@@ -46,6 +46,8 @@ export const MIN_PRINT_MM = 20
 
 /** Default: fit the image’s long side to this many mm on first upload. */
 export const DEFAULT_PRINT_LONG_SIDE_MM = 200
+/** Default print size (long side) for the calibration wheel, unless the user changes it. */
+export const CALIBRATION_WHEEL_SIZE_MM = 50
 
 /**
  * Smallest printable color feature in XY (Arachne-friendly).

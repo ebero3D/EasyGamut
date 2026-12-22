@@ -44,6 +44,7 @@ import { buildSheetMeshes, type TriMesh } from '@/lib/geometry/sheet'
 import {
   clampWidthToBuildPlate,
   DEFAULT_PRINT_LONG_SIDE_MM,
+  CALIBRATION_WHEEL_SIZE_MM,
   defaultWidthMm,
   heightFromWidth,
   loadImageFile,
@@ -389,7 +390,7 @@ export default function App() {
     ],
   )
 
-  const onUpload = useCallback(async (file: File) => {
+  const onUpload = useCallback(async (file: File, longSideMm?: number) => {
     setStatus('loading')
     setError(null)
     setFileName(file.name)
@@ -399,7 +400,7 @@ export default function App() {
     setStale(false)
     try {
       const img = await loadImageFile(file)
-      const w = defaultWidthMm(img)
+      const w = defaultWidthMm(img, longSideMm)
       baseWidthRef.current = w
       setWidthMm(w)
       setSourceImg((prev) => {
@@ -424,7 +425,7 @@ export default function App() {
     const file = new File([blob], 'calibration-wheel.webp', {
       type: 'image/webp',
     })
-    return onUpload(file)
+    return onUpload(file, CALIBRATION_WHEEL_SIZE_MM)
   }, [onUpload])
 
   const onUseCalibrationWheel = useCallback(async () => {
@@ -432,7 +433,7 @@ export default function App() {
       setError(null)
       const img = await loadCalibrationWheel()
       if (!img) return
-      await runCalculate(img, defaultWidthMm(img))
+      await runCalculate(img, defaultWidthMm(img, CALIBRATION_WHEEL_SIZE_MM))
     } catch (e) {
       setError(
         e instanceof Error ? e.message : 'Could not load calibration wheel.',
