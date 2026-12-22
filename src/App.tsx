@@ -975,6 +975,10 @@ export default function App() {
               expected mix or slide through each layer, then download a
               color-named 3MF for Bambu Studio, Orca, or PrusaSlicer.
             </p>
+            <p className="mt-1.5 max-w-xl text-xs italic text-[var(--color-signal)] md:text-sm">
+              Vibe(ration)-coded by a Mechanical Engineer — specifically
+              focusing mostly in the visible electromagnetic spectrum.
+            </p>
           </div>
           <div className="flex flex-col gap-3 md:items-end">
           <div className="flex flex-wrap items-center gap-2.5 md:justify-end">
