@@ -1,5 +1,7 @@
 # EasyGamut
 
+**Vibe-coded by a Mechanical Engineer, not a Software Engineer. It works, and frankly, I'm just as surprised as you are.**
+
 Turn a photo into a **translucent CMYBW** (cyan, magenta, yellow, black, white) filament stack for multi-color 3D printing. Preview the expected mix or slide through each layer, then download a **color-named 3MF** for Bambu Studio, Orca Slicer, or PrusaSlicer.
 
 **Use it free in your browser:** [https://ebero3d.github.io/EasyGamut/](https://ebero3d.github.io/EasyGamut/)
